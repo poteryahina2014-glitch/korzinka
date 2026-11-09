@@ -91,6 +91,8 @@ function listen(){
   }));
   channel.subscribe();
 }
+// у кнопки-значка при наведении — подсказка с её названием (из aria-label)
+document.addEventListener("mouseover",e=>{const b=e.target.closest&&e.target.closest("button[aria-label],a[aria-label]");if(b&&!b.title)b.title=b.getAttribute("aria-label")});
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&user)load()});
 
 /* ---------- sign-in: the same account as in «Задачи» ---------- */
@@ -135,9 +137,7 @@ async function settingsModal(){
     </div>
     <div class="fld"><label for="kTime">Во сколько напоминать</label><input id="kTime" type="time" value="${t}" style="max-width:140px"></div>
     <div class="fld"><label>Перенос данных</label><button class="btn" id="imp" style="align-self:flex-start">Загрузить товары из файла</button>
-      <div id="impAsk" hidden class="fld" style="gap:8px"><p class="qty" style="margin:0">Сейчас в Корзинке ${Object.keys(S.items).length} товаров и ${Object.keys(S.groups).length} групп. Что сделать с ними?</p>
-        <div class="abtns" style="justify-content:flex-start"><button class="btn" id="impAdd">Оставить и добавить новые</button><button class="btn danger" id="impRep">Удалить всё и загрузить файл</button></div>
-        <p class="qty" style="margin:0">При добавлении группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся.</p></div></div>
+</div>
     <div class="mact"><button class="btn danger left" id="out">Выйти из аккаунта</button><button class="btn pri" data-close>Готово</button></div>`,m=>{
     const q=s=>m.querySelector(s);
     if(q("#pOn"))q("#pOn").onclick=pushOn;
@@ -148,10 +148,15 @@ async function settingsModal(){
     const pick=m=>{importMode=m;$("#import-file").click()};
     q("#imp").onclick=()=>{
       if(!Object.keys(S.items).length&&!Object.keys(S.groups).length&&!Object.keys(S.stores).length)return pick("replace");
-      q("#imp").hidden=true;q("#impAsk").hidden=false;
+      openModal(`<h2>Загрузить из файла</h2>
+        <p class="qty" style="margin:0">Сейчас в Корзинке ${Object.keys(S.items).length} товаров и ${Object.keys(S.groups).length} групп. Что сделать с ними?</p>
+        <div class="abtns" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" id="impAdd">Оставить и добавить новые</button><button class="btn danger" id="impRep">Удалить всё и загрузить файл</button></div>
+        <p class="qty" style="margin:0">При добавлении группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся.</p>
+        <div class="mact"><button class="btn" data-close>Отмена</button></div>`,m2=>{
+        m2.querySelector("#impAdd").onclick=()=>{closeModal();pick("add")};
+        m2.querySelector("#impRep").onclick=()=>{closeModal();pick("replace")};
+      });
     };
-    q("#impAdd").onclick=()=>pick("add");
-    q("#impRep").onclick=()=>pick("replace");
     q("#out").onclick=()=>{closeModal();sb.auth.signOut()};
   });
 }
@@ -367,7 +372,7 @@ function renderAudit(){
     const gid=S.groups[it.groupId]?it.groupId:"";
     if(gid!==last){last=gid;const g=S.groups[gid];h+=`<div class="row asec">${g?esc((g.emoji||"")+" "+g.name):"Без группы"}</div>`}
     h+=`<div class="row arow${a===true?" a-yes":a===false?" a-no":""}${id===cur?" cur":""}" data-aid="${esc(id)}">${picHtml(it)}<div class="txt"><span class="nm">${esc(it.name)}</span>${it.note?`<span class="note-t">${esc(it.note)}</span>`:""}</div>
-      <div class="ayn"><button class="btn yes${a===true?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="1" aria-pressed="${a===true}">Есть</button><button class="btn no${a===false?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="0" aria-pressed="${a===false}">Нет</button></div></div>`;
+      <div class="ayn"><button class="btn yes${a===true?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="1" aria-pressed="${a===true}" aria-label="Есть">✓</button><button class="btn no${a===false?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="0" aria-pressed="${a===false}" aria-label="Нет">✕</button></div></div>`;
   });
   h+=`</div>`;
   h+=`<div class="abar">${left?`<button class="btn" data-act="auditNext">Без ответа: ${left} ↓</button>`:`<span>${miss?`Не хватает: <b>${miss}</b>`:"Всё есть 🎉"}</span>`}<button class="btn pri" data-act="auditSave"${left?" disabled":""}>Сохранить${miss?" и открыть список":""}</button></div>`;
@@ -477,7 +482,7 @@ function renderBuy(){
 }
 
 function renderCat(){
-  let h=viewbar()+`<div class="toolbar"><input id="q" type="search" placeholder="Найти товар" value="${esc(query)}" aria-label="Поиск"><button class="btn" data-act="addItem">+ Товар</button><button class="btn" data-act="addGroup">+ Группа</button><button class="btn" data-act="stores">🏬 Магазины</button><button class="btn" data-act="auditStart">✓ Проверка</button></div>`;
+  let h=viewbar()+`<div class="toolbar"><input id="q" type="search" placeholder="Найти товар" value="${esc(query)}" aria-label="Поиск"><button class="btn" data-act="addItem">+ Товар</button><button class="btn" data-act="addGroup">+ Группа</button><button class="btn" data-act="stores" aria-label="Магазины">🏬</button><button class="btn" data-act="auditStart" aria-label="Проверка: что есть, чего нет">✓</button></div>`;
   if(!groupsSorted().length)return h+`<div class="empty"><b>Начните с группы</b>Например: «Продукты», «Бытовое», «Питомцы», «Заначка». Нажмите «+ Группа».</div>`;
   const q=query.trim().toLowerCase();
   let shown=0;
@@ -624,8 +629,8 @@ function groupModal(gid){
     <form id="gf" class="fld" style="gap:12px">
       <div class="fld"><label for="gName">Название</label><input id="gName" required value="${esc(g.name)}" placeholder="Например, Питомцы"></div>
       <div class="fld"><label for="gEm">Значок</label><input id="gEm" value="${esc(g.emoji||"")}" maxlength="8">${emojiPicker(g.emoji)}</div>
-      ${gid?`<div class="fld"><label>Порядок</label><div style="display:flex;gap:8px"><button type="button" class="btn" id="gUp">↑ Выше</button><button type="button" class="btn" id="gDown">↓ Ниже</button></div></div>`:""}
-      <div class="mact">${gid?`<button type="button" class="btn danger left" id="gDel">Удалить</button>`:""}<button type="button" class="btn" data-close>Отмена</button><button class="btn pri" type="submit">Сохранить</button></div>
+      ${gid?`<div class="fld"><label>Порядок</label><div style="display:flex;gap:8px"><button type="button" class="btn" id="gUp" aria-label="Выше">↑</button><button type="button" class="btn" id="gDown" aria-label="Ниже">↓</button></div></div>`:""}
+      <div class="mact">${gid?`<button type="button" class="btn danger left" id="gDel" aria-label="Удалить">🗑</button>`:""}<button type="button" class="btn" data-close>Отмена</button><button class="btn pri" type="submit">Сохранить</button></div>
     </form>`,m=>{
     wireEmoji(m,m.querySelector("#gEm"));
     if(!gid)m.querySelector("#gName").focus();
@@ -674,7 +679,7 @@ function itemModal(id,gidDefault,normDefault){
         ${assets?`<label class="btn" for="iFile">Загрузить фото</label><input id="iFile" type="file" accept="image/*" hidden><button type="button" class="btn ghost" id="iNoPhoto"${image?"":" hidden"}>Убрать фото</button>`:`<span class="qty">Можно выбрать значок ниже</span>`}</div></div>
       <div class="fld"><label for="iEm">Значок (если нет фото)</label><input id="iEm" value="${esc(it.emoji||"")}" maxlength="8">${emojiPicker(it.emoji)}</div>
       ${id&&it.oneOff?`<div class="fld"><label><input type="checkbox" id="iKeep" style="width:auto"> Сохранить в справочник как постоянный товар</label></div>`:""}
-      <div class="mact">${id?`<button type="button" class="btn danger left" id="iDel">Удалить</button>`:""}<button type="button" class="btn" data-close>Отмена</button><button class="btn pri" type="submit" id="iSave">Сохранить</button></div>
+      <div class="mact">${id?`<button type="button" class="btn danger left" id="iDel" aria-label="Удалить">🗑</button>`:""}<button type="button" class="btn" data-close>Отмена</button><button class="btn pri" type="submit" id="iSave">Сохранить</button></div>
     </form>`,m=>{
     const em=m.querySelector("#iEm"),prev=m.querySelector("#iPrev");
     const paint=()=>{prev.innerHTML=image?`<img src="${esc(imgSrc(image))}" alt="">`:esc(em.value||"🛒");const nb=m.querySelector("#iNoPhoto");if(nb)nb.hidden=!image};
@@ -731,7 +736,7 @@ function storeModal(sid){
       <div class="fld"><label for="sEm">Значок</label><input id="sEm" value="${esc(s.emoji||"")}" maxlength="8"></div>
       <div class="fld"><label for="sUrl">Сайт</label><input id="sUrl" type="url" value="${esc(s.url||"")}" placeholder="https://..."></div>
       <div class="fld"><label for="sSearch">Ссылка поиска (вместо слова — {q})</label><input id="sSearch" value="${esc(s.searchUrl||"")}" placeholder="https://site.ua/search?q={q}"><span class="qty">По ней у каждого товара будет кнопка «найти на сайте».</span></div>
-      <div class="mact">${sid?`<button type="button" class="btn danger left" id="sDel">Удалить</button>`:""}<button type="button" class="btn" id="sBack">Назад</button><button class="btn pri" type="submit">Сохранить</button></div>
+      <div class="mact">${sid?`<button type="button" class="btn danger left" id="sDel" aria-label="Удалить">🗑</button>`:""}<button type="button" class="btn" id="sBack">Назад</button><button class="btn pri" type="submit">Сохранить</button></div>
     </form>`,m=>{
     m.querySelector("#sBack").onclick=storesModal;
     m.querySelector("#sf").addEventListener("submit",async e=>{

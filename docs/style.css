@@ -218,3 +218,7 @@ img{max-width:100%}
 .qst .btn{padding:4px 10px}
 .qst .qn{min-width:22px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
 .tile .qst{margin-top:6px}
+
+/* надпись на кнопке меняется — ширина нет (правило: окна не прыгают) */
+#aGo{min-width:13em;justify-content:center}
+#iSave{min-width:9.5em;justify-content:center}
