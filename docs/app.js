@@ -128,9 +128,8 @@ async function settingsModal(){
   const {data:pref}=await sb.from("prefs").select("korz_time").maybeSingle();
   const t=String((pref&&pref.korz_time)||"10:00").slice(0,5);
   openModal(`<h2>Настройки</h2>
-    <p class="qty" style="margin:0">Вы вошли как <b>${esc(user&&user.email)}</b> — это тот же аккаунт, что в «Задачах».</p>
+    <p class="qty" style="margin:0">Вы вошли как <b>${esc(user&&user.email)}</b></p>
     <div class="fld"><label>Уведомления на этом устройстве</label>
-      <p class="qty" style="margin:0">Раз в день, если пора пересчитать что-то в Заначке.</p>
       ${!pushOk()?`<p class="qty" style="margin:0">Этот браузер не умеет уведомления. На телефоне откройте установленное приложение.</p>`
         :on?`<div class="abtns" style="justify-content:flex-start"><button class="btn" id="pTest">Прислать проверочное</button><button class="btn" id="pOff">Выключить</button></div>`
         :`<button class="btn pri" id="pOn" style="align-self:flex-start">Включить уведомления</button>`}
@@ -151,7 +150,6 @@ async function settingsModal(){
       openModal(`<h2>Загрузить из файла</h2>
         <p class="qty" style="margin:0">Сейчас в Корзинке ${Object.keys(S.items).length} товаров и ${Object.keys(S.groups).length} групп. Что сделать с ними?</p>
         <div class="abtns" style="justify-content:flex-start;flex-wrap:wrap"><button class="btn" id="impAdd">Оставить и добавить новые</button><button class="btn danger" id="impRep">Удалить всё и загрузить файл</button></div>
-        <p class="qty" style="margin:0">При добавлении группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся.</p>
         <div class="mact"><button class="btn" data-close>Отмена</button></div>`,m2=>{
         m2.querySelector("#impAdd").onclick=()=>{closeModal();pick("add")};
         m2.querySelector("#impRep").onclick=()=>{closeModal();pick("replace")};
@@ -343,9 +341,8 @@ function auditStartModal(){
     audit={title,ids:its.map(i=>i.id),ans:{}};closeModal();render();window.scrollTo(0,0);
   };
   openModal(`<h2>Что проверяем?</h2>
-    <p class="qty" style="margin:0">Покажу список товаров — отмечайте «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок.</p>
     <div class="fld"><button class="btn" data-all style="justify-content:center">Все товары · ${all.length}</button></div>
-    <div class="fld"><label>Или выберите категории (можно несколько)</label><div class="chips" style="flex-wrap:wrap">${gs}</div></div>
+    <div class="fld"><label>Или выберите категории</label><div class="chips" style="flex-wrap:wrap">${gs}</div></div>
     ${ss?`<div class="fld"><label>И/или магазины</label><div class="chips" style="flex-wrap:wrap">${ss}</div></div>`:""}
     <div class="mact"><button class="btn" data-close>Отмена</button><button class="btn pri" id="aGo" disabled>Выберите категории</button></div>`,m=>{
     const go=m.querySelector("#aGo");
@@ -364,8 +361,7 @@ function renderAudit(){
   const miss=ids.filter(id=>audit.ans[id]===false).length;
   const cur=ids.find(id=>audit.ans[id]===undefined);
   let h=`<div class="ahead"><span><b>Проверка: ${esc(audit.title)}</b> · отмечено ${done} из ${total}</span><button class="btn ghost" data-act="auditStop">Прервать</button></div>
-    <div class="aprog"><div style="width:${total?Math.round(done/total*100):0}%"></div></div>
-    <p class="qty" style="margin:0">Отмечайте в любом порядке. На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке.</p>`;
+    <div class="aprog"><div style="width:${total?Math.round(done/total*100):0}%"></div></div>`;
   let last=null;
   h+=`<div class="list">`;
   ids.forEach(id=>{const it=S.items[id],a=audit.ans[id];
@@ -415,7 +411,7 @@ function setStock(id,v){
 }
 function renderStock(){
   const its=tracked(),od=overdue();
-  let h=`<div class="toolbar"><button class="btn pri" data-act="addItem" data-norm="1">+ Новый товар в заначку</button></div><p class="qty" style="margin:0">Укажите, сколько чего должно быть дома. Когда пересчитаете, впишите сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок.</p>`;
+  let h=`<div class="toolbar"><button class="btn pri" data-act="addItem" data-norm="1">+ Новый товар в заначку</button></div>`;
   if(od.length&&its.length)h+=`<div class="banner"><b>Пора пересчитать: ${od.length}</b>${od.map(i=>esc(i.name)).join(", ")}</div>`;
   if(its.length){
     h+=`<div class="list">`;
@@ -428,13 +424,12 @@ function renderStock(){
         <button class="edit" data-act="editItem" data-id="${esc(it.id)}" aria-label="Изменить">${editSvg}</button></div>`;
     });
     h+=`</div>`;
-  }else h+=`<div class="empty"><b>Пока ничего не отслеживается</b>Выберите товар ниже и задайте норму, например «Корм для кошки сухой — 2 пачки».</div>`;
+  }else h+=`<div class="empty"><b>Пока ничего не отслеживается</b></div>`;
   const rest=allItems().filter(i=>!i.oneOff&&!(+i.norm>0));
   h+=`<form class="toolbar" id="stockAdd"><select id="saItem" aria-label="Товар">${rest.map(i=>`<option value="${esc(i.id)}">${esc(i.name)}</option>`).join("")}</select>
     <input id="saNorm" type="number" min="1" inputmode="numeric" placeholder="Норма, шт" aria-label="Норма" style="flex:0 1 120px">
     <input id="saEvery" type="number" min="1" inputmode="numeric" value="14" aria-label="Проверять раз в N дней" title="Проверять раз в N дней" style="flex:0 1 90px">
-    <button class="btn pri" type="submit">Добавить в заначку</button></form>
-    <p class="qty" style="margin:0">Последнее число — как часто напоминать пересчитать, в днях.</p>`;
+    <button class="btn pri" type="submit">Добавить в заначку</button></form>`;
   return h;
 }
 
@@ -476,21 +471,21 @@ function renderBuy(){
   });
   if(!any){
     const empty=!Object.keys(S.items).length;
-    h+=`<div class="empty"><b>${empty?"Справочник пока пуст":storeFilter!=="all"?"Здесь покупать нечего":"Всё есть, покупать нечего"}</b>${empty?"Откройте «Справочник» и добавьте группы и товары, которые вы обычно покупаете.":"Когда что-то закончится, отметьте это в «Справочнике» — товар сразу попадёт сюда."}</div>`;
+    h+=`<div class="empty"><b>${empty?"Справочник пока пуст":storeFilter!=="all"?"Здесь покупать нечего":"Всё есть, покупать нечего"}</b></div>`;
   }
   return h;
 }
 
 function renderCat(){
   let h=viewbar()+`<div class="toolbar"><input id="q" type="search" placeholder="Найти товар" value="${esc(query)}" aria-label="Поиск"><button class="btn" data-act="addItem">+ Товар</button><button class="btn" data-act="addGroup">+ Группа</button><button class="btn" data-act="stores" aria-label="Магазины">🏬</button><button class="btn" data-act="auditStart" aria-label="Проверка: что есть, чего нет">✓</button></div>`;
-  if(!groupsSorted().length)return h+`<div class="empty"><b>Начните с группы</b>Например: «Продукты», «Бытовое», «Питомцы», «Заначка». Нажмите «+ Группа».</div>`;
+  if(!groupsSorted().length)return h+`<div class="empty"><b>Групп пока нет</b></div>`;
   const q=query.trim().toLowerCase();
   let shown=0;
   buckets(allItems().filter(i=>!i.oneOff&&(!q||String(i.name).toLowerCase().includes(q)))).forEach(b=>{
     if(!b.items.length&&(q||b.kind!=="cat"))return;shown++;
     h+=groupHtml(b,b.items,"cat");
   });
-  if(q&&!shown)h+=`<div class="empty"><b>Ничего не нашлось</b>Проверьте написание или добавьте новый товар кнопкой «+ Товар».</div>`;
+  if(q&&!shown)h+=`<div class="empty"><b>Ничего не нашлось</b></div>`;
   return h;
 }
 
@@ -549,6 +544,7 @@ document.addEventListener("click",e=>{
   else if(a==="sf"){storeFilter=t.dataset.s;ls.set("storeFilter",storeFilter);render()}
   else if(a==="stores")storesModal();
   else if(a==="settings")settingsModal();
+  else if(a==="help")openHelp();
   else if(a==="auditStart")auditStartModal();
   else if(a==="auditAns")auditAnswer(id,t.dataset.v==="1");
   else if(a==="auditNext")auditScrollToCur();
@@ -603,6 +599,18 @@ $("#btnCopy").addEventListener("click",()=>{
 if(navigator.share){$("#btnShare").hidden=false;$("#btnShare").addEventListener("click",()=>{const text=buyText();if(text)navigator.share({text}).catch(()=>{})})}
 
 /* ---------- modals ---------- */
+/* ---------- справка: все пояснения — здесь, а не на экране ---------- */
+const HELP=[
+  ["Купить","Когда что-то закончится, отметь это в «Справочнике» — товар сразу попадёт сюда. Список того, что надо купить, по группам или магазинам (переключатель вверху: «Категории», «Магазины», «Без групп»). Купила — отметь. Внизу — отправить список: скопировать, в Telegram или WhatsApp."],
+  ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы», «Заначка» (кнопка «+ Группа»), потом «+ Товар». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
+  ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок. На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
+  ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. Последнее число — как часто напоминать пересчитать, в днях."],
+  ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
+  ["Уведомления","⚙ → уведомления на этом устройстве: раз в день, если пора пересчитать что-то в Заначке. Аккаунт тот же, что в «Задачах»."],
+  ["Загрузка из файла","⚙ → загрузить из файла. Группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся."],
+];
+function openHelp(){openModal(`<h2>Справка</h2><div class="help">${HELP.map(([t,x])=>`<details><summary>${t}</summary><p>${x}</p></details>`).join("")}</div>
+  <div class="mact"><button class="btn" data-close>Закрыть</button></div>`)}
 function openModal(html,init,panel){
   const root=$("#modalRoot");
   if(onClose){const f=onClose;onClose=null;f()}
@@ -670,7 +678,7 @@ function itemModal(id,gidDefault,normDefault){
   openPanel(`<h2>${id?"Товар":"Новый товар"}</h2>
     <form id="itf" class="fld" style="gap:12px">
       <div class="fld"><label for="iName">Название</label><input id="iName" required value="${esc(it.name)}" placeholder="Например, корм для кошки"></div>
-      <div class="fld"><label for="iNote">Заметка (попадёт в список в скобках)</label><input id="iNote" value="${esc(it.note||"")}" placeholder="например, Сонечко или Хмаринка"></div>
+      <div class="fld"><label for="iNote">Заметка</label><input id="iNote" value="${esc(it.note||"")}" placeholder="например, Сонечко или Хмаринка"></div>
       <div class="fld"><label for="iGroup">Группа</label><select id="iGroup">${gs.map(g=>`<option value="${esc(g.id)}"${g.id===it.groupId?" selected":""}>${esc(g.emoji||"")} ${esc(g.name)}</option>`).join("")}</select></div>
       <div class="grid2"><div class="fld"><label for="iNorm">Заначка: норма, шт</label><input id="iNorm" type="number" min="0" inputmode="numeric" value="${esc(it.norm||"")}" placeholder="не отслеживать"></div>
       <div class="fld"><label for="iEvery">Напоминать раз в, дней</label><input id="iEvery" type="number" min="1" inputmode="numeric" value="${esc(it.checkEvery||14)}"></div></div>
@@ -735,7 +743,7 @@ function storeModal(sid){
       <div class="fld"><label for="sName">Название</label><input id="sName" required value="${esc(s.name)}" placeholder="Например, EVA"></div>
       <div class="fld"><label for="sEm">Значок</label><input id="sEm" value="${esc(s.emoji||"")}" maxlength="8"></div>
       <div class="fld"><label for="sUrl">Сайт</label><input id="sUrl" type="url" value="${esc(s.url||"")}" placeholder="https://..."></div>
-      <div class="fld"><label for="sSearch">Ссылка поиска (вместо слова — {q})</label><input id="sSearch" value="${esc(s.searchUrl||"")}" placeholder="https://site.ua/search?q={q}"><span class="qty">По ней у каждого товара будет кнопка «найти на сайте».</span></div>
+      <div class="fld"><label for="sSearch">Ссылка поиска</label><input id="sSearch" value="${esc(s.searchUrl||"")}" placeholder="https://site.ua/search?q={q}"></div>
       <div class="mact">${sid?`<button type="button" class="btn danger left" id="sDel" aria-label="Удалить">🗑</button>`:""}<button type="button" class="btn" id="sBack">Назад</button><button class="btn pri" type="submit">Сохранить</button></div>
     </form>`,m=>{
     m.querySelector("#sBack").onclick=storesModal;

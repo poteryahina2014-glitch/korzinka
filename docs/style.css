@@ -222,3 +222,9 @@ img{max-width:100%}
 /* надпись на кнопке меняется — ширина нет (правило: окна не прыгают) */
 #aGo{min-width:13em;justify-content:center}
 #iSave{min-width:9.5em;justify-content:center}
+
+/* справка */
+.help-btn{font-weight:700;font-size:17px;width:32px;height:32px;line-height:1}
+.help details{border-top:1px solid var(--line);padding:8px 0}
+.help summary{cursor:pointer;font-weight:600}
+.help p{margin:6px 0 0;color:var(--muted);font-size:14px}
