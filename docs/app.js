@@ -608,9 +608,10 @@ const HELP=[
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
   ["Уведомления","⚙ → уведомления на этом устройстве: раз в день, если пора пересчитать что-то в Заначке. Аккаунт тот же, что в «Задачах»."],
   ["Загрузка из файла","⚙ → загрузить из файла. Группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся."],
+  ["Версия","Номер версии — внизу этой справки (дата и время выкладки). Если приложение давно открыто, а на сайте вышла новая версия, вверху появится «Есть новая версия» — нажми «Обновить»."],
 ];
 function openHelp(){openModal(`<h2>Справка</h2><div class="help">${HELP.map(([t,x])=>`<details><summary>${t}</summary><p>${x}</p></details>`).join("")}</div>
-  <div class="mact"><button class="btn" data-close>Закрыть</button></div>`)}
+  <div class="mact"><span class="left ver">${verText()}</span><button class="btn" data-close>Закрыть</button></div>`)}
 function openModal(html,init,panel){
   const root=$("#modalRoot");
   if(onClose){const f=onClose;onClose=null;f()}
@@ -781,3 +782,20 @@ function toast(msg){let el=$(".toast");if(!el){el=document.createElement("div");
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
+
+// Версия на экране и сверка с сайтом (ревизия 22.11.2026). Номер — в version.js: каждая выкладка ставит новый
+// (крючок перед коммитом не пустит изменение docs/ без него). На сайте новее — полоска «Есть новая версия».
+const verText=()=>"Версия "+(window.APP_VERSION||"?");
+async function checkVersion(){
+  if(!window.APP_VERSION||document.getElementById("updBar"))return;
+  try{
+    const m=(await (await fetch("version.js",{cache:"no-cache"})).text()).match(/APP_VERSION\s*=\s*"([^"]+)"/);
+    if(!m||m[1]===window.APP_VERSION)return;
+    const b=document.createElement("div");b.id="updBar";b.className="upd-bar";
+    b.innerHTML='Есть новая версия <button type="button">Обновить</button>';
+    b.querySelector("button").onclick=()=>location.reload();
+    document.body.appendChild(b);
+  }catch(e){}
+}
+checkVersion();
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")checkVersion()});
