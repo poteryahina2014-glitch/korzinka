@@ -50,7 +50,7 @@ let groupBy=ls.get("groupBy","cat");
 const DAY=864e5;
 let tab=["buy","cat","stock"].includes(ls.get("tab","buy"))?ls.get("tab","buy"):"buy", view=ls.get("view","list"), query="";
 let collapsed=new Set(ls.get("collapsed",[]));
-let quickGroup=ls.get("quickGroup","");
+let quickGroup=ls.get("quickGroup",null);
 
 /* ---------- storage: Supabase, the screen updates first, the base after ---------- */
 const queues={};
@@ -293,6 +293,10 @@ function buyText(){
   return lines.length?head+"\n\n"+lines.join("\n"):"";
 }
 
+// выбор группы: «Без группы» — последней; sel=null — ничего не выбрано, тогда первая группа
+function groupOptions(sel){
+  return groupsSorted().filter(g=>g.id).map(g=>`<option value="${esc(g.id)}"${g.id===sel?" selected":""}>${esc(g.emoji||"")} ${esc(g.name)}</option>`).join("")+`<option value=""${sel===""?" selected":""}>Без группы</option>`;
+}
 /* ---------- render ---------- */
 function picHtml(it){
   const em=esc(it.emoji||"🛒");
@@ -331,13 +335,16 @@ function auditStartModal(){
   const all=allItems().filter(i=>!i.oneOff);
   const pick=new Set();
   const chip=(scope,label,n)=>n?`<button class="chip" data-pick="${esc(scope)}" aria-pressed="false">${label} <span class="cnt">${n}</span></button>`:"";
-  const gs=groupsSorted().filter(g=>g.id).map(g=>chip("g:"+g.id,`${esc(g.emoji||"")} ${esc(g.name)}`,all.filter(i=>i.groupId===g.id).length)).join("");
-  const ss=storesSorted().map(s=>chip("s:"+s.id,`${esc(s.emoji||"")} ${esc(s.name)}`,all.filter(i=>i.storeId===s.id).length)).join("");
-  const chosen=()=>all.filter(i=>pick.has("g:"+i.groupId)||pick.has("s:"+i.storeId));
+  // товар с удалённой группой или магазином — «Без группы» и «Где угодно»
+  const gOf=i=>S.groups[i.groupId]?i.groupId:"",sOf=i=>S.stores[i.storeId]?i.storeId:"";
+  const stores=storesSorted();
+  const gs=groupsSorted().map(g=>chip("g:"+g.id,`${esc(g.emoji||"")} ${esc(g.name)}`,all.filter(i=>gOf(i)===g.id).length)).join("");
+  const ss=stores.length?stores.concat({id:"",emoji:"🛍️",name:"Где угодно"}).map(s=>chip("s:"+s.id,`${esc(s.emoji||"")} ${esc(s.name)}`,all.filter(i=>sOf(i)===s.id).length)).join(""):"";
+  const chosen=()=>all.filter(i=>pick.has("g:"+gOf(i))||pick.has("s:"+sOf(i)));
   const start=(its,title)=>{
     // walk in the same order as the catalog: by category, then name
     const ord={};groupsSorted().forEach((g,k)=>ord[g.id]=k);
-    its=[...its].sort((a,c)=>(ord[a.groupId]??99)-(ord[c.groupId]??99)||String(a.name).localeCompare(c.name,"ru"));
+    its=[...its].sort((a,c)=>(ord[gOf(a)]??99)-(ord[gOf(c)]??99)||String(a.name).localeCompare(c.name,"ru"));
     audit={title,ids:its.map(i=>i.id),ans:{}};closeModal();render();window.scrollTo(0,0);
   };
   openModal(`<h2>Что проверяем?</h2>
@@ -348,7 +355,7 @@ function auditStartModal(){
     const go=m.querySelector("#aGo");
     m.addEventListener("click",e=>{
       if(e.target.closest("[data-all]")){start(all,"Все товары");return}
-      if(e.target.closest("#aGo")){const names=[...pick].map(k=>(k[0]==="g"?S.groups:S.stores)[k.slice(2)].name);start(chosen(),names.join(", "));return}
+      if(e.target.closest("#aGo")){const names=[...pick].map(k=>k==="g:"?"Без группы":k==="s:"?"Где угодно":(k[0]==="g"?S.groups:S.stores)[k.slice(2)].name);start(chosen(),names.join(", "));return}
       const b=e.target.closest("[data-pick]");if(!b)return;
       const k=b.dataset.pick;pick.has(k)?pick.delete(k):pick.add(k);b.setAttribute("aria-pressed",pick.has(k));
       const n=chosen().length;go.disabled=!n;go.textContent=n?`Начать · ${n}`:"Выберите категории";
@@ -383,17 +390,37 @@ function auditAnswer(id,v){
   if(audit.ans[id]===v)delete audit.ans[id];else audit.ans[id]=v;
   render();
 }
-async function auditSave(){
+function auditSave(){
   const ans=audit.ans;audit=null;tab="buy";ls.set("tab",tab);render();
-  let n=0;
+  let miss=0,added=0,removed=0;
   for(const [id,has] of Object.entries(ans)){const it=S.items[id];if(!it)continue;
-    if(!has&&!it.need){n++;await patch("items",id,{need:true,inCart:false,qty:null})}
-    else if(has&&it.need)await patch("items",id,{need:false,inCart:false,qty:null});
+    if(!has){
+      miss++;if(!it.need)added++;
+      const p={need:true,inCart:false,qty:it.need?it.qty??null:null};
+      // товар Заначки: дома ноль — в список вся норма (больше, если она сама поставила больше)
+      if(+it.norm>0){p.stock=0;p.checkedAt=Date.now();p.qty=Math.max(+it.norm,it.need?qtyOf(it):0)}
+      patch("items",id,p);
+    }else if(it.need){
+      // с ✓ «Купила» — значит, купленное уже дома: то же, что «Убрать купленное»
+      if(it.inCart)bought(id);else patch("items",id,{need:false,inCart:false,qty:null});
+      if(!S.items[id].need)removed++;
+    }
   }
-  toast(n?`Добавлено в список: ${n}`:"Список обновлён");
+  const parts=[];
+  if(miss)parts.push(`Не хватает: ${miss}`);
+  if(added)parts.push(`добавлено в список: ${added}`);
+  if(removed)parts.push(`убрано из списка: ${removed}`);
+  toast(parts.length?parts.join(", "):"Всё есть",4000);
+}
+async function auditStop(){
+  const n=audit.ids.filter(id=>audit.ans[id]!==undefined).length;
+  if(!n){audit=null;return render()}
+  const v=await ask(`Отмечено ${n} из ${audit.ids.length}. Сохранить отмеченное?`,SAVE_ASK);
+  if(!audit)return;
+  if(v==="yes")auditSave();else if(v==="no"){audit=null;render()}
 }
 document.addEventListener("keydown",e=>{
-  if(!audit||$("#modalRoot").firstChild||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+  if(!audit||$("#modalRoot").firstChild||$(".ask")||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
   if(e.key!=="1"&&e.key!=="2")return;
   const cur=document.querySelector(".arow.cur");if(!cur)return;
   auditAnswer(cur.dataset.aid,e.key==="1");auditScrollToCur();
@@ -453,15 +480,14 @@ function renderBuy(){
   const od=overdue();
   if(od.length)h+=`<div class="banner"><b>Пора пересчитать запасы</b>${od.map(i=>esc(i.name)).join(", ")}<button class="btn pri" data-act="gotoStock">Открыть Заначку</button></div>`;
   h+=`<button class="btn acta" data-act="auditStart">✓ Пройтись по дому: что есть, чего нет</button>`;
-  const gs=groupsSorted();
   if(Object.keys(S.stores).length)h+=storeChips();
   const st=S.stores[storeFilter],site=st&&safeUrl(st.url);
   if(site)h+=`<div class="storebar"><span class="sum"></span>${site?`<a class="btn" href="${esc(site)}" target="_blank" rel="noopener">Открыть сайт ${esc(st.name)} ↗</a>`:""}</div>`;
   h+=`<form class="toolbar" id="quick" autocomplete="off">
     <input id="quickName" placeholder="Добавить разово, например «свечи для торта»" aria-label="Название товара">
-    <select id="quickGroup" aria-label="Группа">${gs.filter(g=>g.id).map(g=>`<option value="${esc(g.id)}"${g.id===quickGroup?" selected":""}>${esc(g.emoji||"")} ${esc(g.name)}</option>`).join("")||'<option value="">Без группы</option>'}</select>
+    <select id="quickGroup" aria-label="Группа">${groupOptions(quickGroup)}</select>
     <button class="btn pri" type="submit">Добавить</button></form>`;
-  const inCart=Object.values(S.items).filter(i=>i.need&&i.inCart).length;
+  const inCart=Object.values(S.items).filter(i=>i.need&&i.inCart&&inFilter(i)).length;
   if(inCart)h+=`<div class="cartbar"><span>Куплено: ${inCart}</span><button class="btn pri" data-act="finish">Убрать купленное из списка</button></div>`;
   let any=false;
   buckets(allItems().filter(i=>i.need&&inFilter(i))).forEach(b=>{
@@ -542,21 +568,21 @@ document.addEventListener("click",e=>{
   else if(a==="finish")finishShopping();
   else if(a==="gb"){groupBy=t.dataset.v;ls.set("groupBy",groupBy);render()}
   else if(a==="sf"){storeFilter=t.dataset.s;ls.set("storeFilter",storeFilter);render()}
-  else if(a==="stores")storesModal();
-  else if(a==="settings")settingsModal();
-  else if(a==="help")openHelp();
-  else if(a==="auditStart")auditStartModal();
+  else if(a==="stores")guard(storesModal);
+  else if(a==="settings")guard(settingsModal);
+  else if(a==="help")guard(openHelp);
+  else if(a==="auditStart")guard(auditStartModal);
   else if(a==="auditAns")auditAnswer(id,t.dataset.v==="1");
   else if(a==="auditNext")auditScrollToCur();
-  else if(a==="auditStop"){audit=null;render()}
+  else if(a==="auditStop")auditStop();
   else if(a==="auditSave")auditSave();
   else if(a==="qty")setQty(id,+t.dataset.d);
   else if(a==="stockStep"){const it=S.items[id];setStock(id,(+it.stock||0)+(+t.dataset.d))}
   else if(a==="gotoStock"){tab="stock";ls.set("tab",tab);render();window.scrollTo(0,0)}
-  else if(a==="addGroup")groupModal(null);
-  else if(a==="editGroup")groupModal(t.dataset.g);
-  else if(a==="addItem")itemModal(null,t.dataset.g,+t.dataset.norm||0);
-  else if(a==="editItem")itemModal(id);
+  else if(a==="addGroup")guard(()=>groupModal(null));
+  else if(a==="editGroup"){const g=t.dataset.g;guard(()=>S.groups[g]&&groupModal(g))}
+  else if(a==="addItem"){const g=t.dataset.g,n=+t.dataset.norm||0;guard(()=>itemModal(null,g,n))}
+  else if(a==="editItem")guard(()=>S.items[id]&&itemModal(id));
 });
 main.addEventListener("input",e=>{
   if(e.target.id==="q"){query=e.target.value;const pos=e.target.selectionStart;render();const q=$("#q");q.focus();try{q.setSelectionRange(pos,pos)}catch(_){}}
@@ -579,20 +605,29 @@ main.addEventListener("submit",e=>{
   toast("Добавлено в список");
 });
 
-async function finishShopping(){
-  const done=Object.entries(S.items).filter(([,i])=>i.need&&i.inCart);
-  const now=Date.now();
-  for(const [id,it] of done){
-    if(it.oneOff){await del("items",id);continue}
-    const history=[...(it.history||[]),now].slice(-200);
-    await patch("items",id,{need:false,inCart:false,history,qty:null});
+// купленное уходит из списка; у посчитанного товара Заначки прибавляется запас, не хватает до нормы — остаток в списке
+function bought(id){
+  const it=S.items[id];
+  if(it.oneOff)return del("items",id);
+  const p={need:false,inCart:false,qty:null,history:[...(it.history||[]),Date.now()].slice(-200)};
+  if(+it.norm>0&&it.stock!=null){
+    p.stock=+it.stock+qtyOf(it);
+    if(p.stock<+it.norm){p.need=true;p.qty=+it.norm-p.stock}
   }
-  toast(`Куплено: ${done.length}`);
+  return patch("items",id,p);
+}
+// без await между товарами: второе нажатие не посчитает купленное дважды
+function finishShopping(){
+  const ids=Object.keys(S.items).filter(id=>{const i=S.items[id];return i.need&&i.inCart&&inFilter(i)});
+  if(!ids.length)return;
+  ids.forEach(id=>bought(id));
+  const left=ids.filter(id=>S.items[id]&&S.items[id].need).length;
+  toast(`Куплено: ${ids.length}`+(left?`, ещё докупить: ${left}`:""),left?4000:0);
 }
 
 $("#btnCopy").addEventListener("click",()=>{
   const text=buyText();if(!text)return;
-  const fallback=()=>openModal(`<h2>Скопируйте список</h2><div class="fld"><textarea class="copy" id="copyTa" readonly>${esc(text)}</textarea></div><div class="mact"><button class="btn pri" data-close>Готово</button></div>`,m=>{const ta=m.querySelector("#copyTa");ta.focus();ta.select()});
+  const fallback=()=>guard(()=>openModal(`<h2>Скопируйте список</h2><div class="fld"><textarea class="copy" id="copyTa" readonly>${esc(text)}</textarea></div><div class="mact"><button class="btn pri" data-close>Готово</button></div>`,m=>{const ta=m.querySelector("#copyTa");ta.focus();ta.select()}));
   try{navigator.clipboard.writeText(text).then(()=>toast("Список скопирован — вставьте в мессенджер"),fallback)}catch(e){fallback()}
 });
 // on the phone: the system «share» sheet with all messengers
@@ -617,12 +652,62 @@ function openModal(html,init,panel){
   if(onClose){const f=onClose;onClose=null;f()}
   root.innerHTML=`<div class="ov${panel?" panel":""}"><div class="modal" role="dialog" aria-modal="${!panel}">${html}</div></div>`;
   const ov=root.firstChild,m=ov.firstChild;
-  ov.addEventListener("click",e=>{if(e.target===ov||e.target.closest("[data-close]"))closeModal()});
+  ov.addEventListener("click",e=>{if(e.target.closest("[data-close]"))closeModal();else if(e.target===ov)guard(closeModal)});
   document.addEventListener("keydown",escClose);
-  init&&init(m);return m;
+  init&&init(m);
+  // окно с формой помнит, с чего началось: так видно, есть ли несохранённое
+  if(m.save){
+    const snap=()=>JSON.stringify([[...m.querySelectorAll("input:not([type=file]),select,textarea")].map(x=>x.type==="checkbox"?x.checked:x.value),m.extra?m.extra():""]);
+    const s0=snap();m.isDirty=()=>snap()!==s0;
+  }
+  return m;
+}
+// форма окна: Enter, кнопка и «Сохранить» из вопроса идут одним путём; fn вернула false — не сохранено
+function wireForm(m,form,nameInput,fn){
+  form.noValidate=true;
+  m.save=async()=>{
+    if(!nameOk(nameInput)||!form.reportValidity())return false;
+    return await fn(nameInput.value.trim())!==false;
+  };
+  form.addEventListener("submit",e=>{e.preventDefault();m.save()});
+}
+function nameOk(inp){
+  if(inp.value.trim())return true;
+  inp.setCustomValidity("Нужно название");inp.reportValidity();
+  inp.addEventListener("input",()=>inp.setCustomValidity(""),{once:true});
+  return false;
+}
+// вопрос поверх всего; окно под ним не меняется. Сразу после появления нажатия не принимаются —
+// второй щелчок двойного не должен ничего удалить
+function ask(text,btns){return new Promise(res=>{
+  const el=document.createElement("div");el.className="ov ask";
+  el.innerHTML=`<div class="modal" role="alertdialog" aria-modal="true"><h2>${esc(text)}</h2><div class="mact">${btns.map((b,i)=>`<button type="button" class="btn ${b.cls||""}" data-i="${i}">${esc(b.label)}</button>`).join("")}</div></div>`;
+  const t0=Date.now();
+  const key=e=>{if(e.key==="Escape"){e.preventDefault();e.stopImmediatePropagation();close(null)}};
+  const close=v=>{el.remove();document.removeEventListener("keydown",key,true);res(v)};
+  el.addEventListener("click",e=>{
+    e.stopPropagation();
+    const b=e.target.closest("[data-i]"),btn=b&&btns[b.dataset.i];
+    if(!btn&&e.target!==el)return;
+    if(Date.now()-t0<(btn&&!/danger/.test(btn.cls||"")?350:800))return;
+    close(btn?btn.v:null);
+  });
+  document.addEventListener("keydown",key,true);
+  document.body.appendChild(el);
+  el.querySelector(".btn:not(.danger)").focus();
+})}
+const SAVE_ASK=[{v:"no",label:"Не сохранять",cls:"danger"},{v:null,label:"Остаться"},{v:"yes",label:"Сохранить",cls:"pri"}];
+const confirmDel=async text=>await ask(text,[{v:null,label:"Остаться"},{v:"yes",label:"Удалить",cls:"danger"}])==="yes";
+// закрыть окно или открыть другое: набранное — только после ответа
+async function guard(then){
+  const m=$("#modalRoot .modal");
+  if($(".ask"))return;
+  if(!m||!m.isDirty||!m.isDirty())return then();
+  const v=await ask("Сохранить изменения?",SAVE_ASK);
+  if(v==="no"||(v==="yes"&&await m.save()))then();
 }
 const openPanel=(html,init)=>openModal(html,init,true);
-function escClose(e){if(e.key==="Escape")closeModal()}
+function escClose(e){if(e.key==="Escape")guard(closeModal)}
 let onClose=null;
 function closeModal(){$("#modalRoot").innerHTML="";document.body.classList.remove("panel-open");document.removeEventListener("keydown",escClose);if(onClose){const f=onClose;onClose=null;f()}}
 
@@ -633,7 +718,6 @@ function wireEmoji(m,input){
 
 function groupModal(gid){
   const g=gid?S.groups[gid]:{name:"",emoji:"🛒"};
-  const its=gid?itemsOf(gid):[];
   openPanel(`<h2>${gid?"Группа":"Новая группа"}</h2>
     <form id="gf" class="fld" style="gap:12px">
       <div class="fld"><label for="gName">Название</label><input id="gName" required value="${esc(g.name)}" placeholder="Например, Питомцы"></div>
@@ -643,9 +727,7 @@ function groupModal(gid){
     </form>`,m=>{
     wireEmoji(m,m.querySelector("#gEm"));
     if(!gid)m.querySelector("#gName").focus();
-    m.querySelector("#gf").addEventListener("submit",e=>{
-      e.preventDefault();
-      const name=m.querySelector("#gName").value.trim();if(!name)return;
+    wireForm(m,m.querySelector("#gf"),m.querySelector("#gName"),name=>{
       const emoji=m.querySelector("#gEm").value.trim();
       if(gid)patch("groups",gid,{name,emoji});
       else{const max=Math.max(0,...Object.values(S.groups).map(x=>x.order||0));put("groups",newId(),{name,emoji,order:max+1})}
@@ -661,9 +743,9 @@ function groupModal(gid){
       };
       m.querySelector("#gUp").onclick=()=>move(-1);
       m.querySelector("#gDown").onclick=()=>move(1);
-      const delB=m.querySelector("#gDel");let armed=false;
-      delB.onclick=async()=>{
-        if(!armed){armed=true;delB.textContent=its.length?`Удалить группу и ${its.length} тов.?`:"Точно удалить?";return}
+      m.querySelector("#gDel").onclick=async()=>{
+        if(!await confirmDel(`Удалить группу «${g.name}»${itemsOf(gid).length?` и её товары (${itemsOf(gid).length})`:""}?`))return;
+        const its=itemsOf(gid);
         closeModal();
         for(const it of its)await del("items",it.id);
         await del("groups",gid);toast("Группа удалена");
@@ -675,12 +757,11 @@ function groupModal(gid){
 function itemModal(id,gidDefault,normDefault){
   const it=id?S.items[id]:{name:"",groupId:gidDefault||"",emoji:(S.groups[gidDefault]||{}).emoji||"🛒",image:"",need:false,norm:normDefault||0};
   let image=it.image||"";const startImage=image;let uploaded=[];
-  const gs=groupsSorted().filter(g=>g.id);
   openPanel(`<h2>${id?"Товар":"Новый товар"}</h2>
     <form id="itf" class="fld" style="gap:12px">
       <div class="fld"><label for="iName">Название</label><input id="iName" required value="${esc(it.name)}" placeholder="Например, корм для кошки"></div>
       <div class="fld"><label for="iNote">Заметка</label><input id="iNote" value="${esc(it.note||"")}" placeholder="например, Сонечко или Хмаринка"></div>
-      <div class="fld"><label for="iGroup">Группа</label><select id="iGroup">${gs.map(g=>`<option value="${esc(g.id)}"${g.id===it.groupId?" selected":""}>${esc(g.emoji||"")} ${esc(g.name)}</option>`).join("")}</select></div>
+      <div class="fld"><label for="iGroup">Группа</label><select id="iGroup">${groupOptions(id&&!S.groups[it.groupId]?"":it.groupId||null)}</select></div>
       <div class="grid2"><div class="fld"><label for="iNorm">Заначка: норма, шт</label><input id="iNorm" type="number" min="0" inputmode="numeric" value="${esc(it.norm||"")}" placeholder="не отслеживать"></div>
       <div class="fld"><label for="iEvery">Напоминать раз в, дней</label><input id="iEvery" type="number" min="1" inputmode="numeric" value="${esc(it.checkEvery||14)}"></div></div>
       <div class="fld"><label for="iStore">Где покупать</label><select id="iStore"><option value="">Где угодно</option>${storesSorted().map(s=>`<option value="${esc(s.id)}"${s.id===it.storeId?" selected":""}>${esc(s.emoji||"")} ${esc(s.name)}</option>`).join("")}</select></div>
@@ -706,9 +787,9 @@ function itemModal(id,gidDefault,normDefault){
     // a cancelled dialog leaves no orphan uploads behind
     onClose=()=>{uploaded.filter(x=>x!==image||!committed).forEach(x=>assets&&assets.delete(x).catch(()=>{}))};
     let committed=false;
-    m.querySelector("#itf").addEventListener("submit",e=>{
-      e.preventDefault();
-      const name=m.querySelector("#iName").value.trim();if(!name)return;
+    m.extra=()=>image;
+    wireForm(m,m.querySelector("#itf"),m.querySelector("#iName"),async name=>{
+      if(m.querySelector("#iSave").disabled){toast("Фото ещё загружается");return false}
       const data={name,note:m.querySelector("#iNote").value.trim(),groupId:m.querySelector("#iGroup").value,emoji:em.value.trim()||"🛒",image,storeId:m.querySelector("#iStore").value,
         norm:Math.max(0,Math.round(+m.querySelector("#iNorm").value||0)),checkEvery:Math.max(1,Math.round(+m.querySelector("#iEvery").value||14))};
       const keep=m.querySelector("#iKeep");if(keep&&keep.checked)data.oneOff=false;
@@ -718,8 +799,8 @@ function itemModal(id,gidDefault,normDefault){
       closeModal();
     });
     const delB=m.querySelector("#iDel");
-    if(delB){let armed=false;delB.onclick=()=>{
-      if(!armed){armed=true;delB.textContent="Точно удалить?";return}
+    if(delB){delB.onclick=async()=>{
+      if(!await confirmDel(`Удалить «${it.name}»?`))return;
       committed=true;image="";
       if(startImage&&assets)assets.delete(startImage).catch(()=>{});
       closeModal();del("items",id);toast("Товар удалён");
@@ -747,18 +828,16 @@ function storeModal(sid){
       <div class="fld"><label for="sSearch">Ссылка поиска</label><input id="sSearch" value="${esc(s.searchUrl||"")}" placeholder="https://site.ua/search?q={q}"></div>
       <div class="mact">${sid?`<button type="button" class="btn danger left" id="sDel" aria-label="Удалить">🗑</button>`:""}<button type="button" class="btn" id="sBack">Назад</button><button class="btn pri" type="submit">Сохранить</button></div>
     </form>`,m=>{
-    m.querySelector("#sBack").onclick=storesModal;
-    m.querySelector("#sf").addEventListener("submit",async e=>{
-      e.preventDefault();
-      const name=m.querySelector("#sName").value.trim();if(!name)return;
+    m.querySelector("#sBack").onclick=()=>guard(storesModal);
+    wireForm(m,m.querySelector("#sf"),m.querySelector("#sName"),name=>{
       const data={name,emoji:m.querySelector("#sEm").value.trim(),url:m.querySelector("#sUrl").value.trim(),searchUrl:m.querySelector("#sSearch").value.trim()};
-      if(sid)await patch("stores",sid,data);
-      else{const max=Math.max(0,...Object.values(S.stores).map(x=>x.order||0));await put("stores",newId(),Object.assign({order:max+1},data))}
+      if(sid)patch("stores",sid,data);
+      else{const max=Math.max(0,...Object.values(S.stores).map(x=>x.order||0));put("stores",newId(),Object.assign({order:max+1},data))}
       storesModal();
     });
     const delB=m.querySelector("#sDel");
-    if(delB){let armed=false;delB.onclick=async()=>{
-      if(!armed){armed=true;delB.textContent=n?`Удалить? ${n} тов. станут «где угодно»`:"Точно удалить?";return}
+    if(delB){delB.onclick=async()=>{
+      if(!await confirmDel(`Удалить магазин «${s.name}»?${n?` Его товары (${n}) станут «Где угодно».`:""}`))return;
       for(const [id,it] of Object.entries(S.items))if(it.storeId===sid)await patch("items",id,{storeId:""});
       await del("stores",sid);storesModal();
     }}
@@ -778,7 +857,7 @@ function shrink(file){
 }
 
 let tt=null;
-function toast(msg){let el=$(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}el.textContent=msg;clearTimeout(tt);tt=setTimeout(()=>el.remove(),/^Не удалось/.test(msg)?7000:2200)}
+function toast(msg,ms){let el=$(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}el.textContent=msg;clearTimeout(tt);tt=setTimeout(()=>el.remove(),ms||(/^Не удалось/.test(msg)?7000:2200))}
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();

@@ -195,6 +195,13 @@ textarea.copy{min-height:200px;font-family:var(--f-body)}
 .emojis button{width:34px;height:34px;font-size:18px}
 .mact{position:sticky;bottom:0;background:var(--surface);padding-block:10px 14px;margin-top:auto;border-top:1px solid var(--line)}
 
+/* вопрос поверх окна */
+.ov.ask{z-index:25;align-items:center}
+.ov.ask .modal{max-width:400px;padding-bottom:0}
+.ov.ask h2{font-family:var(--f-body);font-weight:600;font-size:16px;overflow-wrap:anywhere}
+.ov.ask .mact{flex-wrap:nowrap}
+.ov.ask .btn{flex:1;justify-content:center;padding:9px 6px;font-size:14px}
+
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:99px;font-weight:600;font-size:14px;box-shadow:var(--shadow)}
 @media (max-width:520px){.brand{font-size:17px}.hrow{gap:8px}.tabs button{padding:7px 10px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
