@@ -297,6 +297,9 @@ function buyText(){
 function groupOptions(sel){
   return groupsSorted().filter(g=>g.id).map(g=>`<option value="${esc(g.id)}"${g.id===sel?" selected":""}>${esc(g.emoji||"")} ${esc(g.name)}</option>`).join("")+`<option value=""${sel===""?" selected":""}>Без группы</option>`;
 }
+// товар с тем же названием (регистр, ё/е и пробелы не важны)
+const nameKey=s=>String(s||"").trim().toLowerCase().replace(/ё/g,"е").replace(/\s+/g," ");
+const sameName=(name,exceptId)=>allItems().find(i=>i.id!==exceptId&&(i.need||!i.oneOff)&&nameKey(i.name)===nameKey(name));
 /* ---------- render ---------- */
 function picHtml(it){
   const em=esc(it.emoji||"🛒");
@@ -306,31 +309,40 @@ function picHtml(it){
 const editSvg=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
 
 function render(){
-  $("#tabBuy").setAttribute("aria-pressed",tab==="buy");
-  $("#tabCat").setAttribute("aria-pressed",tab==="cat");
-  $("#tabStock").setAttribute("aria-pressed",tab==="stock");
-  document.querySelector(".viewsw").style.visibility=(tab==="stock"||audit)?"hidden":"";
+  const au=!!(audit&&audit.on);
+  $("#tabBuy").setAttribute("aria-pressed",!au&&tab==="buy");
+  $("#tabCat").setAttribute("aria-pressed",!au&&tab==="cat");
+  $("#tabStock").setAttribute("aria-pressed",!au&&tab==="stock");
+  document.querySelector(".viewsw").style.visibility=(tab==="stock"||au)?"hidden":"";
   const od=overdue().length;$("#cntStock").hidden=!od;$("#cntStock").textContent=od;
   $("#vList").setAttribute("aria-pressed",view==="list");
   $("#vTiles").setAttribute("aria-pressed",view==="tiles");
   const needAll=Object.values(S.items).filter(i=>i.need);
-  $("#cntBuy").textContent=needAll.length;
+  $("#cntBuy").textContent=needAll.filter(i=>!i.inCart).length;
   if(!user||!COLS.every(c=>loaded[c]))return;
   if(storeFilter!=="all"&&storeFilter!=="none"&&!S.stores[storeFilter])storeFilter="all";
   const text=buyText();
-  $("#share").hidden=tab!=="buy"||!!audit;
+  $("#share").hidden=tab!=="buy"||au;
   $("#btnCopy").disabled=!text;
   $("#lnkTg").href="https://t.me/share/url?url="+encodeURIComponent(text||" ");
   $("#lnkWa").href="https://wa.me/?text="+encodeURIComponent(text);
   const left=needAll.filter(i=>!i.inCart&&inFilter(i)).length;
-  $("#shareLbl").textContent=left?`Осталось купить: ${left}`:"Список пуст";
+  $("#shareLbl").textContent=left?`Осталось купить: ${left}`:needAll.some(inFilter)?"Всё куплено":"Список пуст";
   // don't wipe a stock count the user is typing when a live update arrives
   if(document.activeElement&&document.activeElement.classList.contains("stock-in"))return;
-  main.innerHTML=(audit?renderAudit():tab==="buy"?renderBuy():tab==="cat"?renderCat():renderStock());
+  const typed=["quickName","saItem","saNorm","saEvery"].map(k=>document.getElementById(k)).filter(Boolean)
+    .map(x=>({id:x.id,v:x.value,f:x===document.activeElement}));
+  main.innerHTML=(au?renderAudit():tab==="buy"?renderBuy():tab==="cat"?renderCat():renderStock());
+  typed.forEach(t=>{
+    const x=document.getElementById(t.id);if(!x)return;
+    if(x.tagName!=="SELECT"||[...x.options].some(o=>o.value===t.v))x.value=t.v;
+    if(t.f)x.focus();
+  });
+  if(au)auditArrow();
 }
 
 /* ---------- audit: go through items one by one, «есть» / «нет» ---------- */
-let audit=null; // {title, ids:[], ans:{id:true|false}}
+let audit=null; // {title, ids:[], ans:{id:true|false}, on: на экране (нет — отложена, вкладки показывают своё)}
 function auditStartModal(){
   const all=allItems().filter(i=>!i.oneOff);
   const pick=new Set();
@@ -345,20 +357,20 @@ function auditStartModal(){
     // walk in the same order as the catalog: by category, then name
     const ord={};groupsSorted().forEach((g,k)=>ord[g.id]=k);
     its=[...its].sort((a,c)=>(ord[gOf(a)]??99)-(ord[gOf(c)]??99)||String(a.name).localeCompare(c.name,"ru"));
-    audit={title,ids:its.map(i=>i.id),ans:{}};closeModal();render();window.scrollTo(0,0);
+    audit={title,ids:its.map(i=>i.id),ans:{},on:true};closeModal();render();window.scrollTo(0,0);
   };
   openModal(`<h2>Что проверяем?</h2>
     <div class="fld"><button class="btn" data-all style="justify-content:center">Все товары · ${all.length}</button></div>
-    <div class="fld"><label>Или выберите категории</label><div class="chips" style="flex-wrap:wrap">${gs}</div></div>
-    ${ss?`<div class="fld"><label>И/или магазины</label><div class="chips" style="flex-wrap:wrap">${ss}</div></div>`:""}
-    <div class="mact"><button class="btn" data-close>Отмена</button><button class="btn pri" id="aGo" disabled>Выберите категории</button></div>`,m=>{
+    <div class="fld"><label>Категории</label><div class="chips" style="flex-wrap:wrap">${gs}</div></div>
+    ${ss?`<div class="fld"><label>Магазины</label><div class="chips" style="flex-wrap:wrap">${ss}</div></div>`:""}
+    <div class="mact"><button class="btn" data-close>Отмена</button><button class="btn pri" id="aGo" disabled>Начать · 0</button></div>`,m=>{
     const go=m.querySelector("#aGo");
     m.addEventListener("click",e=>{
       if(e.target.closest("[data-all]")){start(all,"Все товары");return}
       if(e.target.closest("#aGo")){const names=[...pick].map(k=>k==="g:"?"Без группы":k==="s:"?"Где угодно":(k[0]==="g"?S.groups:S.stores)[k.slice(2)].name);start(chosen(),names.join(", "));return}
       const b=e.target.closest("[data-pick]");if(!b)return;
       const k=b.dataset.pick;pick.has(k)?pick.delete(k):pick.add(k);b.setAttribute("aria-pressed",pick.has(k));
-      const n=chosen().length;go.disabled=!n;go.textContent=n?`Начать · ${n}`:"Выберите категории";
+      const n=chosen().length;go.disabled=!n;go.textContent=`Начать · ${n}`;
     });
   });
 }
@@ -378,9 +390,15 @@ function renderAudit(){
       <div class="ayn"><button class="btn yes${a===true?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="1" aria-pressed="${a===true}" aria-label="Есть">✓</button><button class="btn no${a===false?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="0" aria-pressed="${a===false}" aria-label="Нет">✕</button></div></div>`;
   });
   h+=`</div>`;
-  h+=`<div class="abar">${left?`<button class="btn" data-act="auditNext">Без ответа: ${left} ↓</button>`:`<span>${miss?`Не хватает: <b>${miss}</b>`:"Всё есть 🎉"}</span>`}<button class="btn pri" data-act="auditSave"${left?" disabled":""}>Сохранить${miss?" и открыть список":""}</button></div>`;
+  h+=`<div class="abar">${left?`<button class="btn" data-act="auditNext">Без ответа: ${left} <span id="aArrow">↓</span></button>`:`<span>${miss?`Не хватает: <b>${miss}</b>`:"Всё есть 🎉"}</span>`}<button class="btn pri" data-act="auditSave"${left?" disabled":""}>Сохранить</button></div>`;
   return h;
 }
+// стрелка показывает, где пропущенный: выше или ниже середины экрана
+function auditArrow(){
+  const r=document.querySelector(".arow.cur"),a=$("#aArrow");
+  if(r&&a)a.textContent=r.getBoundingClientRect().top<innerHeight/2?"↑":"↓";
+}
+window.addEventListener("scroll",auditArrow,{passive:true});
 function auditScrollToCur(){
   const r=document.querySelector(".arow.cur");if(r)r.scrollIntoView({block:"center",behavior:"smooth"});
 }
@@ -420,7 +438,7 @@ async function auditStop(){
   if(v==="yes")auditSave();else if(v==="no"){audit=null;render()}
 }
 document.addEventListener("keydown",e=>{
-  if(!audit||$("#modalRoot").firstChild||$(".ask")||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+  if(!audit||!audit.on||$("#modalRoot").firstChild||$(".ask")||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
   if(e.key!=="1"&&e.key!=="2")return;
   const cur=document.querySelector(".arow.cur");if(!cur)return;
   auditAnswer(cur.dataset.aid,e.key==="1");auditScrollToCur();
@@ -438,15 +456,14 @@ function setStock(id,v){
 }
 function renderStock(){
   const its=tracked(),od=overdue();
-  let h=`<div class="toolbar"><button class="btn pri" data-act="addItem" data-norm="1">+ Новый товар в заначку</button></div>`;
-  if(od.length&&its.length)h+=`<div class="banner"><b>Пора пересчитать: ${od.length}</b>${od.map(i=>esc(i.name)).join(", ")}</div>`;
+  let h=`<div class="toolbar"><button class="btn pri" data-act="addItem" data-norm="1">+ Новый товар в заначку</button><span class="sdue${od.length?" late":""}">Пора пересчитать: ${od.length}</span></div>`;
   if(its.length){
     h+=`<div class="list">`;
     its.forEach(it=>{
       const st=it.stock??null,low=st!=null&&st<+it.norm,late=isOverdue(it);
       const ago=it.checkedAt?Math.floor((Date.now()-it.checkedAt)/DAY):null;
       const when=ago==null?"ещё не считали":ago<=0?"проверено сегодня":ago===1?"проверено вчера":`проверено ${ago} дн. назад`;
-      h+=`<div class="row srow2${low?" need":""}">${picHtml(it)}<div class="txt"><span class="nm">${esc(it.name)}</span><span class="meta"><span>норма ${+it.norm}</span><span class="${late?"late":""}">${when}</span>${low?`<span class="price">докупить ${+it.norm-st}</span>`:""}</span></div>
+      h+=`<div class="row srow2${low?" need":""}">${picHtml(it)}<div class="txt"><span class="nm">${esc(it.name)}</span><span class="meta"><span>норма ${+it.norm}</span><span class="${late?"late":""}">${when}</span>${low?`<span class="price">докупить ${+it.norm-st}</span>`:`<span${st==null?` style="visibility:hidden"`:""}>хватает</span>`}</span></div>
         <div class="stepper"><button class="btn" data-act="stockStep" data-id="${esc(it.id)}" data-d="-1" aria-label="Меньше">−</button><input class="stock-in" data-id="${esc(it.id)}" type="number" inputmode="numeric" min="0" value="${st??""}" placeholder="?" aria-label="Сколько есть"><button class="btn" data-act="stockStep" data-id="${esc(it.id)}" data-d="1" aria-label="Больше">+</button></div>
         <button class="edit" data-act="editItem" data-id="${esc(it.id)}" aria-label="Изменить">${editSvg}</button></div>`;
     });
@@ -454,19 +471,21 @@ function renderStock(){
   }else h+=`<div class="empty"><b>Пока ничего не отслеживается</b></div>`;
   const rest=allItems().filter(i=>!i.oneOff&&!(+i.norm>0));
   h+=`<form class="toolbar" id="stockAdd"><select id="saItem" aria-label="Товар">${rest.map(i=>`<option value="${esc(i.id)}">${esc(i.name)}</option>`).join("")}</select>
-    <input id="saNorm" type="number" min="1" inputmode="numeric" placeholder="Норма, шт" aria-label="Норма" style="flex:0 1 120px">
-    <input id="saEvery" type="number" min="1" inputmode="numeric" value="14" aria-label="Проверять раз в N дней" title="Проверять раз в N дней" style="flex:0 1 90px">
+    <label class="lin">Норма, шт <input id="saNorm" type="number" min="1" inputmode="numeric"></label>
+    <label class="lin">Проверять раз в, дней <input id="saEvery" type="number" min="1" inputmode="numeric" value="14"></label>
     <button class="btn pri" type="submit">Добавить в заначку</button></form>`;
   return h;
 }
 
 function storeChips(){
   const need=Object.values(S.items).filter(i=>i.need);
-  const cnt=f=>need.filter(i=>f(S.stores[i.storeId]?i.storeId:"")).length;
-  let h=`<div class="chips" role="group" aria-label="Магазин"><button class="chip" data-act="sf" data-s="all" aria-pressed="${storeFilter==="all"}">Все <span class="cnt">${need.length}</span></button>`;
-  storesSorted().forEach(s=>{const n=cnt(x=>x===s.id);if(!n&&storeFilter!==s.id)return;
+  // числа — сколько осталось купить; магазин с одним купленным остаётся на месте (0)
+  const has=f=>need.filter(i=>f(S.stores[i.storeId]?i.storeId:""));
+  const cnt=f=>has(f).filter(i=>!i.inCart).length;
+  let h=`<div class="chips" role="group" aria-label="Магазин"><button class="chip" data-act="sf" data-s="all" aria-pressed="${storeFilter==="all"}">Все <span class="cnt">${need.filter(i=>!i.inCart).length}</span></button>`;
+  storesSorted().forEach(s=>{const n=cnt(x=>x===s.id);if(!has(x=>x===s.id).length&&storeFilter!==s.id)return;
     h+=`<button class="chip" data-act="sf" data-s="${esc(s.id)}" aria-pressed="${storeFilter===s.id}">${esc(s.emoji||"")} ${esc(s.name)} <span class="cnt">${n}</span></button>`});
-  const nn=cnt(x=>!x);if(nn&&Object.keys(S.stores).length)h+=`<button class="chip" data-act="sf" data-s="none" aria-pressed="${storeFilter==="none"}">Где угодно <span class="cnt">${nn}</span></button>`;
+  const nn=cnt(x=>!x);if(has(x=>!x).length&&Object.keys(S.stores).length)h+=`<button class="chip" data-act="sf" data-s="none" aria-pressed="${storeFilter==="none"}">Где угодно <span class="cnt">${nn}</span></button>`;
   return h+`</div>`;
 }
 
@@ -479,16 +498,16 @@ function renderBuy(){
   let h=viewbar();
   const od=overdue();
   if(od.length)h+=`<div class="banner"><b>Пора пересчитать запасы</b>${od.map(i=>esc(i.name)).join(", ")}<button class="btn pri" data-act="gotoStock">Открыть Заначку</button></div>`;
-  h+=`<button class="btn acta" data-act="auditStart">✓ Пройтись по дому: что есть, чего нет</button>`;
+  h+=`<button class="btn acta${audit?" pri":""}" data-act="auditStart">✓ ${audit?`Продолжить проверку · ${audit.ids.filter(id=>audit.ans[id]!==undefined).length} из ${audit.ids.length}`:"Пройтись по дому"}</button>`;
   if(Object.keys(S.stores).length)h+=storeChips();
   const st=S.stores[storeFilter],site=st&&safeUrl(st.url);
   if(site)h+=`<div class="storebar"><span class="sum"></span>${site?`<a class="btn" href="${esc(site)}" target="_blank" rel="noopener">Открыть сайт ${esc(st.name)} ↗</a>`:""}</div>`;
   h+=`<form class="toolbar" id="quick" autocomplete="off">
-    <input id="quickName" placeholder="Добавить разово, например «свечи для торта»" aria-label="Название товара">
+    <input id="quickName" placeholder="Добавить разово" aria-label="Название товара">
     <select id="quickGroup" aria-label="Группа">${groupOptions(quickGroup)}</select>
     <button class="btn pri" type="submit">Добавить</button></form>`;
   const inCart=Object.values(S.items).filter(i=>i.need&&i.inCart&&inFilter(i)).length;
-  if(inCart)h+=`<div class="cartbar"><span>Куплено: ${inCart}</span><button class="btn pri" data-act="finish">Убрать купленное из списка</button></div>`;
+  if(Object.values(S.items).some(i=>i.need&&inFilter(i)))h+=`<div class="cartbar"><span>Куплено: ${inCart}</span><button class="btn pri" data-act="finish"${inCart?"":" disabled"}>Убрать купленное</button></div>`;
   let any=false;
   buckets(allItems().filter(i=>i.need&&inFilter(i))).forEach(b=>{
     const its=b.items.sort((a,c)=>(a.inCart?1:0)-(c.inCart?1:0));
@@ -503,7 +522,7 @@ function renderBuy(){
 }
 
 function renderCat(){
-  let h=viewbar()+`<div class="toolbar"><input id="q" type="search" placeholder="Найти товар" value="${esc(query)}" aria-label="Поиск"><button class="btn" data-act="addItem">+ Товар</button><button class="btn" data-act="addGroup">+ Группа</button><button class="btn" data-act="stores" aria-label="Магазины">🏬</button><button class="btn" data-act="auditStart" aria-label="Проверка: что есть, чего нет">✓</button></div>`;
+  let h=viewbar()+`<div class="toolbar"><input id="q" type="search" placeholder="Найти товар" value="${esc(query)}" aria-label="Поиск"><button class="btn" data-act="addItem">+ Товар</button><button class="btn" data-act="addGroup">+ Группа</button><button class="btn" data-act="stores" aria-label="Магазины">🏬</button><button class="btn${audit?" pri":""}" data-act="auditStart" aria-label="${audit?"Продолжить проверку":"Проверка: что есть, чего нет"}">✓</button></div>`;
   if(!groupsSorted().length)return h+`<div class="empty"><b>Групп пока нет</b></div>`;
   const q=query.trim().toLowerCase();
   let shown=0;
@@ -557,11 +576,19 @@ function groupHtml(b,its,ctx){
 }
 
 /* ---------- events ---------- */
+let movedAt=0,movedX=0,movedY=0;
 document.addEventListener("click",e=>{
   const t=e.target.closest("[data-tab],[data-view],[data-act]");if(!t)return;
-  if(t.dataset.tab){tab=t.dataset.tab;ls.set("tab",tab);render();window.scrollTo(0,0);return}
+  if(t.dataset.tab){if(audit)audit.on=false;tab=t.dataset.tab;ls.set("tab",tab);render();window.scrollTo(0,0);return}
   if(t.dataset.view){view=t.dataset.view;ls.set("view",view);render();return}
   const a=t.dataset.act,id=t.dataset.id;
+  // после ✓ и «− на единице» строки сдвигаются: второе нажатие двойного попало бы по соседней
+  if((a==="cart"||a==="qty")&&tab==="buy"){
+    const near=Math.abs(e.clientX-movedX)<40&&Math.abs(e.clientY-movedY)<40;
+    if(near&&Date.now()-movedAt<800)return;
+    const it=S.items[id];
+    if(a==="cart"||(it&&t.dataset.d==="-1"&&qtyOf(it)===1)){movedAt=Date.now();movedX=e.clientX;movedY=e.clientY}
+  }
   if(a==="need"){const it=S.items[id];patch("items",id,{need:!it.need,inCart:false,qty:null})}
   else if(a==="cart"){const it=S.items[id];patch("items",id,{inCart:!it.inCart})}
   else if(a==="fold"){const k=t.dataset.key;collapsed.has(k)?collapsed.delete(k):collapsed.add(k);ls.set("collapsed",[...collapsed]);render()}
@@ -571,7 +598,7 @@ document.addEventListener("click",e=>{
   else if(a==="stores")guard(storesModal);
   else if(a==="settings")guard(settingsModal);
   else if(a==="help")guard(openHelp);
-  else if(a==="auditStart")guard(auditStartModal);
+  else if(a==="auditStart"){if(audit){audit.on=true;render();window.scrollTo(0,0)}else guard(auditStartModal)}
   else if(a==="auditAns")auditAnswer(id,t.dataset.v==="1");
   else if(a==="auditNext")auditScrollToCur();
   else if(a==="auditStop")auditStop();
@@ -594,16 +621,32 @@ main.addEventListener("change",e=>{
 main.addEventListener("submit",e=>{
   if(e.target.id==="stockAdd"){e.preventDefault();
     const id=$("#saItem").value,norm=Math.round(+$("#saNorm").value),every=Math.round(+$("#saEvery").value)||14;
-    if(!id||!(norm>0)){toast("Укажите норму — сколько штук должно быть дома");return}
+    if(!id||!(norm>0)){toast("Укажите норму — сколько штук должно быть дома");$("#saNorm").focus();return}
+    $("#saNorm").value="";
     patch("items",id,{norm,checkEvery:every});return}
-  if(e.target.id!=="quick")return;e.preventDefault();
-  const name=$("#quickName").value.trim();if(!name)return;
+  if(e.target.id!=="quick")return;e.preventDefault();quickAdd();
+});
+async function quickAdd(){
+  if(!nameOk($("#quickName")))return;
+  const name=$("#quickName").value.trim();
   const gid=$("#quickGroup").value;quickGroup=gid;ls.set("quickGroup",gid);
+  const same=sameName(name);
+  if(same){
+    const v=await ask(`«${same.name}» уже есть ${same.need?"в списке":same.oneOff?"":"в справочнике"}`.trim(),
+      [{v:null,label:"Отмена"},{v:"new",label:"Добавить второй"}].concat(same.need?[]:[{v:"mark",label:"В список",cls:"pri"}]));
+    if(!v)return;
+    if(v==="mark"){
+      if($("#quickName"))$("#quickName").value="";
+      const low=+same.norm>0&&same.stock!=null&&same.stock<+same.norm;
+      patch("items",same.id,{need:true,inCart:false,qty:low?+same.norm-same.stock:null});return toast("Добавлено в список");
+    }
+  }
+  if($("#quickName"))$("#quickName").value="";
   const g=S.groups[gid];
   const sid=S.stores[storeFilter]?storeFilter:"";
   put("items",newId(),{name,groupId:gid,emoji:(g&&g.emoji)||"🛒",need:true,inCart:false,oneOff:true,storeId:sid});
   toast("Добавлено в список");
-});
+}
 
 // купленное уходит из списка; у посчитанного товара Заначки прибавляется запас, не хватает до нормы — остаток в списке
 function bought(id){
@@ -636,10 +679,11 @@ if(navigator.share){$("#btnShare").hidden=false;$("#btnShare").addEventListener(
 /* ---------- modals ---------- */
 /* ---------- справка: все пояснения — здесь, а не на экране ---------- */
 const HELP=[
-  ["Купить","Когда что-то закончится, отметь это в «Справочнике» — товар сразу попадёт сюда. Список того, что надо купить, по группам или магазинам (переключатель вверху: «Категории», «Магазины», «Без групп»). Купила — отметь. Внизу — отправить список: скопировать, в Telegram или WhatsApp."],
-  ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы», «Заначка» (кнопка «+ Группа»), потом «+ Товар». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
-  ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок. На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
-  ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. Последнее число — как часто напоминать пересчитать, в днях."],
+  ["Купить","Когда что-то закончится, отметь это в «Справочнике» — товар сразу попадёт сюда. Список того, что надо купить, по группам или магазинам (переключатель вверху: «Категории», «Магазины», «Без групп»). Купила — отметь ✓: товар бледнеет и уходит вниз группы. «Убрать купленное» убирает отмеченное из списка и сбрасывает количество; выбран магазин — только то, что под ним видно. Числа на вкладке и у магазинов — сколько осталось купить. Кнопки − и + — сколько купить; − на единице убирает товар из списка. «Добавить разово» — для того, чего нет в справочнике (например, «свечи для торта»): после покупки исчезнет совсем. Вверху справа — вид: списком или плитками (нажатие по плитке — то же, что ✓). Внизу — отправить список: скопировать, в Telegram или WhatsApp."],
+  ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары — вернуть нельзя. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
+  ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
+  ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. «Убрать купленное» прибавит купленное к запасу; если запас ещё не считали («?»), он так и останется несчитанным. «Проверять раз в, дней» — как часто напоминать пересчитать."],
+  ["Несохранённое","Закрываешь окно с изменениями (Esc, щелчок мимо, ✎ у другого товара) — спрошу: сохранить, не сохранять или остаться. «Отмена» закрывает без вопроса. Если товар с таким же названием уже есть, предупрежу."],
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
   ["Уведомления","⚙ → уведомления на этом устройстве: раз в день, если пора пересчитать что-то в Заначке. Аккаунт тот же, что в «Задачах»."],
   ["Загрузка из файла","⚙ → загрузить из файла. Группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся."],
@@ -760,6 +804,7 @@ function itemModal(id,gidDefault,normDefault){
   openPanel(`<h2>${id?"Товар":"Новый товар"}</h2>
     <form id="itf" class="fld" style="gap:12px">
       <div class="fld"><label for="iName">Название</label><input id="iName" required value="${esc(it.name)}" placeholder="Например, корм для кошки"></div>
+      ${id&&it.oneOff?`<label class="keep"><input type="checkbox" id="iKeep"> Сохранить в справочник как постоянный товар</label>`:""}
       <div class="fld"><label for="iNote">Заметка</label><input id="iNote" value="${esc(it.note||"")}" placeholder="например, Сонечко или Хмаринка"></div>
       <div class="fld"><label for="iGroup">Группа</label><select id="iGroup">${groupOptions(id&&!S.groups[it.groupId]?"":it.groupId||null)}</select></div>
       <div class="grid2"><div class="fld"><label for="iNorm">Заначка: норма, шт</label><input id="iNorm" type="number" min="0" inputmode="numeric" value="${esc(it.norm||"")}" placeholder="не отслеживать"></div>
@@ -768,7 +813,6 @@ function itemModal(id,gidDefault,normDefault){
       <div class="fld"><label>Картинка</label><div class="photo"><div class="pic" id="iPrev"></div>
         ${assets?`<label class="btn" for="iFile">Загрузить фото</label><input id="iFile" type="file" accept="image/*" hidden><button type="button" class="btn ghost" id="iNoPhoto"${image?"":" hidden"}>Убрать фото</button>`:`<span class="qty">Можно выбрать значок ниже</span>`}</div></div>
       <div class="fld"><label for="iEm">Значок (если нет фото)</label><input id="iEm" value="${esc(it.emoji||"")}" maxlength="8">${emojiPicker(it.emoji)}</div>
-      ${id&&it.oneOff?`<div class="fld"><label><input type="checkbox" id="iKeep" style="width:auto"> Сохранить в справочник как постоянный товар</label></div>`:""}
       <div class="mact">${id?`<button type="button" class="btn danger left" id="iDel" aria-label="Удалить">🗑</button>`:""}<button type="button" class="btn" data-close>Отмена</button><button class="btn pri" type="submit" id="iSave">Сохранить</button></div>
     </form>`,m=>{
     const em=m.querySelector("#iEm"),prev=m.querySelector("#iPrev");
@@ -793,6 +837,9 @@ function itemModal(id,gidDefault,normDefault){
       const data={name,note:m.querySelector("#iNote").value.trim(),groupId:m.querySelector("#iGroup").value,emoji:em.value.trim()||"🛒",image,storeId:m.querySelector("#iStore").value,
         norm:Math.max(0,Math.round(+m.querySelector("#iNorm").value||0)),checkEvery:Math.max(1,Math.round(+m.querySelector("#iEvery").value||14))};
       const keep=m.querySelector("#iKeep");if(keep&&keep.checked)data.oneOff=false;
+      // новый, переименованный или ставший постоянным — нет ли такого же
+      const same=(!id||nameKey(name)!==nameKey(it.name)||data.oneOff===false)&&sameName(name,id);
+      if(same&&await ask(`Товар «${same.name}» уже есть`,[{v:null,label:"Остаться"},{v:"yes",label:"Всё равно сохранить"}])!=="yes")return false;
       if(id)patch("items",id,data);else put("items",newId(),Object.assign({need:false,inCart:false,oneOff:false},data));
       committed=true;
       if(startImage&&startImage!==image&&assets)assets.delete(startImage).catch(()=>{});
