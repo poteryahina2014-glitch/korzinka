@@ -182,9 +182,9 @@ textarea.copy{min-height:200px;font-family:var(--f-body)}
 .abtns{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;width:100%}
 .abtns.big .btn{flex:1;justify-content:center;padding:16px;font-size:17px;border-width:2px}
 .btn.yes{border-color:var(--accent);color:var(--accent)}
-.btn.yes.on,.btn.yes:hover{background:var(--accent);color:var(--accent-ink)}
+.btn.yes.on{background:var(--accent);color:var(--accent-ink)}
 .btn.no{border-color:var(--need);color:var(--need-ink)}
-.btn.no.on,.btn.no:hover{background:var(--need);color:#1b1400}
+.btn.no.on{background:var(--need);color:#1b1400}
 .amiss{margin:0;color:var(--muted)}
 .stepper{display:flex;align-items:center;gap:4px;flex:none}
 .stepper .btn{padding:6px 11px}
@@ -236,6 +236,7 @@ img{max-width:100%}
 .sdue{align-self:center;font-size:14px}
 .sdue:not(.late){color:var(--muted)}
 .lin{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);white-space:nowrap}
+#saItem{flex:1 1 110px}
 .toolbar .lin input{flex:none;width:72px;color:var(--ink)}
 .keep{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600}
 .keep input{flex:none;width:18px;height:18px;margin:0}
@@ -244,6 +245,11 @@ img{max-width:100%}
 /* шапка в одну строку, пока справа держится место под панель */
 @media (min-width:1100px) and (max-width:1399.98px){.hrow{gap:6px}.brand{font-size:17px}.tabs button{padding:7px 8px}}
 @media (min-width:1100px) and (max-width:1239.98px){.brand{font-size:0;gap:0}}
+
+.modal{scrollbar-gutter:stable}
+.modal:has(.mact){padding-bottom:0}
+.ask .modal{user-select:none}
+.tabs .cnt{min-width:26px;text-align:center}
 
 /* окна с формой: «Отмена/Сохранить» всегда внизу */
 @media (max-width:1099.98px){.ov.panel{align-items:flex-end}}
