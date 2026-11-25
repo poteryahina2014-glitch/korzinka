@@ -1,0 +1,555 @@
+r"""Проверки Корзинки: сами нажимают кнопки в невидимом браузере (Edge) и сравнивают с тем, как должно быть.
+Страница — настоящий docs\index.html, а база поддельная, в памяти (из docs\test-mock.html), без входа.
+Настоящая база недоступна — чужие адреса закрыты.
+
+Запуск:  py -3.12 -X utf8 tests\proverki.py            (все проверки)
+         py -3.12 -X utf8 tests\proverki.py --only 3   (одна)
+         --docs ПАПКА — проверить копию программы, --channel chrome — в Chrome
+Ответ: 0 — всё прошло, 1 — есть ошибки в программе, 2 — проверки не запустились или не уложились во время.
+"""
+import argparse, functools, http.server, os, re, sys, threading, time, urllib.parse
+
+sys.stdout.reconfigure(encoding="utf-8")
+LIMIT = 150          # секунд на всё
+WAIT = 4000          # мс на одно действие
+DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
+FONTS = ("fonts.googleapis.com", "fonts.gstatic.com")
+
+try:
+    from playwright.sync_api import sync_playwright, expect, Error as PWError
+except ImportError:
+    print("Нет библиотеки Playwright:  py -3.12 -m pip install -r \"1. Общее\\requirements.txt\"")
+    sys.exit(2)
+expect.set_options(timeout=WAIT)
+
+GROUPS = [dict(id="g1", name="Продукты", emoji="🥛", ord=1), dict(id="g2", name="Питомцы", emoji="🐱", ord=2)]
+STORES = [dict(id="s1", name="Сільпо", emoji="🏬", url="https://example.com", search_url="https://example.com/search?q={q}", ord=1)]
+
+
+def page_html(docs):
+    """Настоящая страница с поддельной базой. Сам test-mock.html не берём: его разметка отстаёт от index.html
+    (25.11.2026 из-за этого была ложная тревога про нижнюю полосу на телефоне)."""
+    with open(os.path.join(docs, "test-mock.html"), encoding="utf-8") as f:
+        fake = re.search(r"<script>\s*//[^\n]*fake Supabase.*?</script>", f.read(), re.S)
+    with open(os.path.join(docs, "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    html, n1 = re.subn(r"<script[^>]*supabase-js[^>]*></script>", "", html)
+    html, n2 = re.subn(r'<script src="config\.js"></script>', lambda m: fake.group(0) if fake else "", html)
+    if not fake or n1 != 1 or n2 != 1:
+        raise RuntimeError("index.html или test-mock.html поменялись: не собрать тестовую страницу")
+    return html
+
+
+def item(id, name, group="g1", **k):
+    r = dict(id=id, name=name, note="", group_id=group, store_id=None, emoji="🛒", image="", price=0, need=False, in_cart=False,
+             one_off=False, history=[], norm=0, check_every=14, stock=None, checked_at=None, qty=None)
+    r.update(k)
+    return r
+
+
+class App:
+    """Одна чистая страница программы и действия на ней."""
+
+    def __init__(self, browser, base, html, width=1280, height=800):
+        self.where = "открытие"
+        self.bad = []
+        self.ctx = browser.new_context(viewport=dict(width=width, height=height), service_workers="block",
+                                       has_touch=width < 600, is_mobile=width < 600)
+        self.ctx.set_default_timeout(WAIT)
+        self.ctx.route("**/*", self._net(base, html))
+        # буфер обмена — свой, чтобы не стереть то, что скопировано у Юли
+        self.ctx.add_init_script("window.__copied=null;window.__noclip=false;"
+            "Object.defineProperty(navigator,'clipboard',{value:{writeText:t=>window.__noclip?Promise.reject(new Error('нет')):(window.__copied=t,Promise.resolve())}});")
+        p = self.p = self.ctx.new_page()
+        p.on("pageerror", lambda e: self.bad.append("сбой программы: " + str(e).split("\n")[0]))
+        p.on("console", lambda m: self.bad.append("ошибка в журнале: " + m.text) if m.type == "error" and "ERR_" not in m.text else None)
+        p.on("dialog", lambda d: (self.bad.append("системное окно: " + d.message), d.dismiss()))
+        p.clock.install()
+        p.goto(base + "/test")
+        expect(p.locator("#tabBuy"), "Программа не открылась").to_be_visible()
+        expect(p.locator(".viewbar").first, "Программа не открылась").to_be_visible()
+
+    def _net(self, base, html):
+        def go(route):
+            u = route.request.url
+            if u == base + "/test":
+                return route.fulfill(body=html, content_type="text/html; charset=utf-8")
+            if u.startswith(base) or urllib.parse.urlsplit(u).hostname in FONTS or u.startswith("data:"):
+                return route.continue_()
+            self.bad.append("программа полезла в сеть: " + str(urllib.parse.urlsplit(u).hostname))
+            route.abort()
+        return go
+
+    # --- действия
+    def step(self, text):
+        self.where = text
+
+    def pause(self):
+        """человек нажимает не чаще раза в секунду (программа глушит слишком быстрые нажатия)"""
+        self.p.clock.fast_forward(1000)
+
+    def click(self, sel, **k):
+        self.pause()
+        (self.p.locator(sel) if isinstance(sel, str) else sel).click(**k)
+
+    def tab(self, name):
+        self.click({"buy": "#tabBuy", "cat": "#tabCat", "stock": "#tabStock"}[name])
+
+    def fill(self, sel, text):
+        self.p.locator(sel).fill(text)
+
+    def row(self, name):
+        return self.p.locator("#main .row", has=self.p.locator(f'.nm:text-is("{name}")'))
+
+    def in_group(self, group, name):
+        return self.p.locator("#main section.group", has=self.p.locator(".gtitle", has_text=group)).locator(f'.nm:text-is("{name}")')
+
+    def save(self):
+        self.click("#modalRoot button[type=submit]")
+
+    def ask(self, text):
+        w = self.p.locator(".ask")
+        expect(w, "Нет окна с вопросом «" + text + "»").to_contain_text(text)
+        return w
+
+    def answer(self, label):
+        self.click(self.p.locator(".ask").get_by_role("button", name=label, exact=True))
+        expect(self.p.locator(".ask"), "Окно с вопросом не закрылось").to_have_count(0)
+
+    # --- данные
+    def seed(self, items, groups=GROUPS, stores=STORES):
+        self.p.evaluate("([g,s,i])=>{__db.k_groups.push(...g);__db.k_stores.push(...s);__db.k_items.push(...i)}", [groups, stores, items])
+        self.reload()
+
+    def reload(self):
+        """то же, что вернуться в приложение: программа перечитывает базу"""
+        self.p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.p.wait_for_timeout(100)
+
+    def db(self, table, name=None):
+        rows = self.p.evaluate("t=>__db[t]", table)
+        if name is None:
+            return rows
+        rows = [r for r in rows if r["name"] == name]
+        return rows[0] if rows else None
+
+    def eq(self, got, want, msg):
+        """сравнить; got-функцию — подождав до секунды (запись в базу идёт следом за экраном)"""
+        val = got() if callable(got) else got
+        for _ in range(20):
+            if val == want or not callable(got):
+                break
+            self.p.wait_for_timeout(50)
+            val = got()
+        if val != want:
+            show = [str(x).replace("\n", " ⏎ ")[:160] for x in (want, val)]
+            raise AssertionError(f"{msg}: должно быть «{show[0]}», а вышло «{show[1]}»")
+
+    def count(self, n):
+        expect(self.p.locator("#cntBuy"), "Число на вкладке «Купить» не сходится").to_have_text(str(n))
+
+    def names(self):
+        return self.p.locator("#main section .nm").all_inner_texts()
+
+    def see(self, loc, n, msg):
+        expect(loc, msg).to_have_count(n)
+
+
+# ---------------- проверки ----------------
+def c1(a):
+    p = a.p
+    a.step("пустая программа")
+    expect(p.locator("#main"), "Нет заголовка пустой программы").to_contain_text("Справочник пока пуст")
+    a.tab("cat")
+    expect(p.locator("#main"), "Нет заголовка пустого справочника").to_contain_text("Групп пока нет")
+    a.step("группа без названия")
+    a.click("[data-act=addGroup]")
+    a.fill("#gName", "   ")
+    a.save()
+    a.see(p.locator("#gName"), 1, "Группа с пустым названием: окно закрылось")
+    a.eq(len(a.db("k_groups")), 0, "Группа с пустым названием сохранилась")
+    a.step("две группы")
+    a.fill("#gName", "Продукты")
+    a.save()
+    a.click("[data-act=addGroup]")
+    a.fill("#gName", "Питомцы")
+    a.save()
+    a.see(p.locator("#main .gtitle"), 2, "Должно быть две группы")
+    a.step("товар в группу «Питомцы» её кнопкой «+ Товар»")
+    a.click(p.locator("section.group", has_text="Питомцы").locator("[data-act=addItem]"))
+    expect(p.locator("#iGroup option:checked"), "В окне не та группа").to_contain_text("Питомцы")
+    a.fill("#iName", "Корм сухой")
+    a.save()
+    a.see(a.in_group("Питомцы", "Корм сухой"), 1, "«Корм сухой» не появился в «Питомцы»")
+    a.step("товар с заметкой в «Продукты»")
+    a.click(p.locator("section.group", has_text="Продукты").locator("[data-act=addItem]"))
+    a.fill("#iName", "Молоко")
+    a.fill("#iNote", "Сонечко")
+    a.save()
+    a.see(a.in_group("Продукты", "Молоко"), 1, "«Молоко» не появилось в «Продукты»")
+    expect(a.row("Молоко"), "Заметки не видно").to_contain_text("Сонечко")
+    a.step("товар с тем же названием")
+    a.click(p.locator(".toolbar [data-act=addItem]"))
+    a.fill("#iName", " молоко ")
+    a.save()
+    a.ask("уже есть")
+    a.answer("Остаться")
+    expect(p.locator("#iName"), "Набранное название пропало").to_have_value(" молоко ")
+    a.click("#modalRoot [data-close]")
+    a.see(p.locator("#main .nm"), 2, "Двойник сохранился")
+    a.step("товар без группы: переименовать")
+    a.click(p.locator(".toolbar [data-act=addItem]"))
+    a.fill("#iName", "Соль")
+    p.locator("#iGroup").select_option(label="Без группы")
+    a.save()
+    a.see(a.in_group("Без группы", "Соль"), 1, "«Соль» не в «Без группы»")
+    a.click(a.row("Соль").locator("[data-act=editItem]"))
+    a.fill("#iName", "Соль морская")
+    a.save()
+    a.see(a.in_group("Без группы", "Соль морская"), 1, "Товар без группы после переименования переехал")
+    a.step("порядок групп")
+    a.click(p.locator("section.group", has_text="Питомцы").locator("[data-act=editGroup]"))
+    a.click("#gUp")
+    expect(p.locator("#main .gtitle").first, "Группа не поднялась").to_contain_text("Питомцы")
+    a.click("#modalRoot [data-close]")
+    a.step("всё осталось после возвращения в приложение")
+    a.reload()
+    a.eq(lambda: sorted(r["name"] for r in a.db("k_groups")), ["Питомцы", "Продукты"], "Группы в базе")
+    a.eq(lambda: sorted(r["name"] for r in a.db("k_items")), ["Корм сухой", "Молоко", "Соль морская"], "Товары в базе")
+    a.eq(a.db("k_items", "Молоко")["note"], "Сонечко", "Заметка в базе")
+    a.see(p.locator("#main .nm"), 3, "После возвращения в приложение товары пропали")
+    expect(p.locator("#main .gtitle").first, "Порядок групп не сохранился").to_contain_text("Питомцы")
+
+
+def c2(a):
+    p = a.p
+    a.seed([item("i1", "Молоко", note="Сонечко"), item("i2", "Хлеб"), item("i3", "Яйца"), item("i4", "Корм сухой", "g2")])
+    a.tab("cat")
+    a.step("отметить закончившимися")
+    for n in ("Молоко", "Яйца"):
+        a.click(a.row(n).locator(".tog"))
+    a.count(2)
+    a.eq(lambda: a.db("k_items", "Яйца")["need"], True, "«Закончилось» в базе")
+    a.tab("buy")
+    a.eq(a.names, ["Молоко", "Яйца"], "Список «Купить»")
+    expect(a.row("Молоко"), "На «Купить» не видно заметки").to_contain_text("Сонечко")
+    a.step("снять отметку")
+    a.tab("cat")
+    a.click(a.row("Яйца").locator(".tog"))
+    a.count(1)
+    a.tab("buy")
+    a.eq(a.names, ["Молоко"], "Список «Купить» после снятой отметки")
+    a.tab("cat")
+    for n in ("Яйца", "Хлеб", "Корм сухой"):
+        a.click(a.row(n).locator(".tog"))
+    a.tab("buy")
+    a.count(4)
+    a.step("✓ «Купила»: ничего не сдвинулось")
+    fin = p.locator("[data-act=finish]")
+    expect(fin, "«Убрать купленное» должно быть видно и ждать").to_be_disabled()
+
+    def ys():
+        return {n: round(a.row(n).bounding_box()["y"]) for n in ("Молоко", "Хлеб", "Яйца", "Корм сухой")}
+    before = ys()
+    a.click(a.row("Молоко").locator(".check"))
+    expect(a.row("Молоко"), "Купленное не побледнело").to_have_class(re.compile(r"\bdone\b"))
+    expect(p.locator(".cartbar"), "Число купленного").to_contain_text("Куплено: 1")
+    a.eq(ys(), before, "После ✓ строки сдвинулись")
+    a.count(3)
+    a.step("двойной щелчок по ✓ и два быстрых ✓ подряд")
+    a.pause()
+    a.row("Хлеб").locator(".check").dblclick()
+    expect(a.row("Хлеб"), "Двойной ✓ снял отметку").to_have_class(re.compile(r"\bdone\b"))
+    a.eq(ys(), before, "После двойного ✓ строки сдвинулись")
+    a.pause()
+    a.row("Яйца").locator(".check").click()
+    a.row("Корм сухой").locator(".check").click()
+    a.see(p.locator("#main .row.done"), 4, "Два быстрых ✓ подряд: отмечены не оба")
+    a.click(a.row("Корм сухой").locator(".check"))
+    a.click(a.row("Яйца").locator(".check"))
+    a.count(2)
+    a.step("купленное уходит вниз группы после смены вкладки")
+    a.tab("cat")
+    a.tab("buy")
+    a.eq(a.names, ["Яйца", "Молоко", "Хлеб", "Корм сухой"], "Порядок после смены вкладки")
+    a.step("разовая покупка")
+    a.fill("#quickName", "свечи для торта")
+    a.click("#quick [type=submit]")
+    a.see(a.row("свечи для торта"), 1, "Разовой покупки нет в списке")
+    a.click(a.row("свечи для торта").locator(".check"))
+    a.step("«Убрать купленное»")
+    a.click(fin)
+    a.eq(a.names, ["Яйца", "Корм сухой"], "Список после «Убрать купленное»")
+    a.eq(lambda: a.db("k_items", "Молоко")["need"], False, "Купленное в базе")
+    a.eq(len(a.db("k_items", "Молоко")["history"]), 1, "Покупка в истории")
+    a.eq(lambda: a.db("k_items", "свечи для торта"), None, "Разовая покупка осталась в базе")
+    a.tab("cat")
+    for n in ("Молоко", "Хлеб"):
+        a.see(a.row(n), 1, f"«{n}» пропало из справочника")
+    a.see(a.row("свечи для торта"), 0, "Разовая покупка попала в справочник")
+    a.reload()
+    a.count(2)
+
+
+def c3(a):
+    p = a.p
+    a.seed([item("i1", "Хлеб", need=True), item("i2", "Яйца", need=True), item("i3", "Молоко")])
+
+    def qn(n):
+        return a.row(n).locator(".qn")
+    a.step("прибавить")
+    expect(qn("Яйца"), "Вначале должно быть 1").to_have_text("1")
+    for _ in range(2):
+        a.click(a.row("Яйца").locator("[data-d='1']"))
+    expect(qn("Яйца"), "Два раза + дают 3").to_have_text("3")
+    a.eq(lambda: a.db("k_items", "Яйца")["qty"], 3, "Количество в базе")
+    expect(qn("Хлеб"), "Изменилось количество у соседа").to_have_text("1")
+    a.count(2)
+    a.step("количество в тексте списка")
+    a.eq("Яйца × 3" in urllib.parse.unquote(p.locator("#lnkWa").get_attribute("href")), True, "В тексте списка есть «Яйца × 3»")
+    a.step("убавить")
+    a.click(a.row("Яйца").locator("[data-d='-1']"))
+    expect(qn("Яйца"), "− от 3 даёт 2").to_have_text("2")
+    a.step("− на единице убирает из списка")
+    a.click(a.row("Хлеб").locator("[data-d='-1']"))
+    a.eq(a.names, ["Яйца"], "Список после − на единице")
+    a.count(1)
+    a.eq(lambda: a.db("k_items", "Хлеб")["need"], False, "«Хлеб» в базе")
+    a.step("степпер в справочнике")
+    a.tab("cat")
+    a.see(a.row("Молоко").locator(".qst"), 0, "У ненужного товара не должно быть степпера")
+    a.click(a.row("Яйца").locator("[data-d='1']"))
+    expect(qn("Яйца"), "+ в справочнике").to_have_text("3")
+    a.step("после «Убрать купленное» количество сбрасывается")
+    a.tab("buy")
+    a.click(a.row("Яйца").locator(".check"))
+    a.click("[data-act=finish]")
+    a.see(a.row("Яйца"), 0, "Купленное не ушло из списка")
+    a.tab("cat")
+    a.click(a.row("Яйца").locator(".tog"))
+    expect(qn("Яйца"), "Количество не сбросилось").to_have_text("1")
+
+
+def c4(a):
+    p = a.p
+    a.step("пустой список")
+    expect(p.locator("#btnCopy"), "Пустой список нельзя копировать").to_be_disabled()
+    a.seed([item("i1", "Молоко", note="Сонечко", need=True, qty=2, store_id="s1"), item("i2", "Хлеб", need=True, in_cart=True),
+            item("i3", "Корм сухой", "g2", need=True), item("i4", "Яйца")])
+    want = "Купить:\n\n🥛 Продукты:\n• Молоко × 2 (Сонечко)\n\n🐱 Питомцы:\n• Корм сухой"
+    a.step("скопировать")
+    a.click("#btnCopy")
+    a.eq(lambda: p.evaluate("window.__copied"), want, "Скопированный текст")
+    expect(p.locator(".toast"), "Нет сообщения «Список скопирован»").to_contain_text("скопирован")
+    expect(p.locator("#shareLbl"), "Сколько осталось").to_have_text("Осталось купить: 2")
+    a.step("Telegram и WhatsApp")
+
+    def link(s, k):
+        return urllib.parse.parse_qs(urllib.parse.urlsplit(p.locator(s).get_attribute("href")).query)[k][0]
+    a.eq(link("#lnkTg", "url"), want, "Текст в Telegram")
+    a.eq(link("#lnkWa", "text"), want, "Текст в WhatsApp")
+    a.step("по одному магазину")
+    a.click("[data-act=sf][data-s=s1]")
+    a.click("#btnCopy")
+    a.eq(lambda: p.evaluate("window.__copied"), "Купить в Сільпо:\n\n🥛 Продукты:\n• Молоко × 2 (Сонечко)", "Текст по магазину")
+    a.click("[data-act=sf][data-s=all]")
+    a.step("без групп")
+    a.click("[data-act=gb][data-v=none]")
+    a.click("#btnCopy")
+    a.eq(lambda: p.evaluate("window.__copied"), "Купить:\n\n• Корм сухой\n• Молоко × 2 (Сонечко)", "Текст без групп")
+    a.step("буфер недоступен — окно с текстом")
+    p.evaluate("window.__noclip=true")
+    a.click("#btnCopy")
+    expect(p.locator("#copyTa"), "Нет окна «Скопируйте список»").to_have_value("Купить:\n\n• Корм сухой\n• Молоко × 2 (Сонечко)")
+
+
+def c5(a):
+    p = a.p
+    a.seed([item("i1", "Молоко", need=True, store_id="s1"), item("i2", "Хлеб"), item("i3", "Корм сухой", "g2"), item("i4", "Наполнитель", "g2")])
+    a.tab("cat")
+    a.step("двойной щелчок по 🗑 товара не удаляет")
+    a.click(a.row("Молоко").locator("[data-act=editItem]"))
+    a.pause()
+    p.locator("#iDel").dblclick()
+    a.ask("Удалить «Молоко»?")
+    a.see(a.row("Молоко"), 1, "Двойной щелчок удалил товар")
+    a.step("«Остаться» и Esc — товар на месте")
+    a.answer("Остаться")
+    a.click("#iDel")
+    a.ask("Удалить «Молоко»?")
+    p.keyboard.press("Escape")
+    expect(p.locator(".ask"), "Esc не закрыл вопрос").to_have_count(0)
+    a.see(a.row("Молоко"), 1, "Товар удалился без согласия")
+    a.eq(a.db("k_items", "Молоко") is not None, True, "Товар в базе")
+    a.step("«Удалить»")
+    a.click("#iDel")
+    a.answer("Удалить")
+    a.see(a.row("Молоко"), 0, "Товар не удалился")
+    a.count(0)
+    a.eq(lambda: a.db("k_items", "Молоко"), None, "Удалённый товар остался в базе")
+    a.step("группа с товарами")
+    a.click(p.locator("section.group", has_text="Питомцы").locator("[data-act=editGroup]"))
+    a.pause()
+    p.locator("#gDel").dblclick()
+    a.ask("её товары (2)")
+    a.answer("Остаться")
+    a.see(a.in_group("Питомцы", "Наполнитель"), 1, "Группа удалилась без согласия")
+    a.click("#gDel")
+    a.answer("Удалить")
+    a.see(p.locator("#main .gtitle"), 1, "Группа не удалилась")
+    a.step("магазин: товар остаётся, но «Где угодно»")
+    a.click(a.row("Хлеб").locator("[data-act=editItem]"))
+    p.locator("#iStore").select_option("s1")
+    a.save()
+    expect(a.row("Хлеб"), "Магазин у товара").to_contain_text("Сільпо")
+    a.eq(a.row("Хлеб").locator("a.slink").get_attribute("href"), "https://example.com/search?q=%D0%A5%D0%BB%D0%B5%D0%B1", "Ссылка поиска")
+    a.click("[data-act=stores]")
+    a.click("[data-store=s1]")
+    a.click("#sDel")
+    a.ask("Его товары (1) станут «Где угодно»")
+    a.answer("Удалить")
+    a.eq(lambda: len(a.db("k_stores")), 0, "Магазины в базе")
+    a.eq(lambda: a.db("k_items", "Хлеб")["store_id"], None, "Магазин у товара в базе")
+    a.click("#modalRoot [data-close]")
+    a.step("удалённое не возвращается")
+    a.reload()
+    a.eq(a.names, ["Хлеб"], "Справочник после возвращения в приложение")
+
+
+# что из кнопок и полей вылезло за край экрана или обрезано рамкой списка
+FITS = """root=>{const W=document.documentElement.clientWidth,out=[];
+ if(document.documentElement.scrollWidth>W+1)out.push('страница шире экрана: '+document.documentElement.scrollWidth+' из '+W);
+ for(const e of document.querySelectorAll(root)){const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+  if(!r.width||!r.height||s.visibility==='hidden'||e.closest('.chips'))continue;
+  const t=(e.getAttribute('aria-label')||e.textContent||e.id).trim().slice(0,25);
+  if(r.left<-1||r.right>W+1){out.push('за краем: '+t);continue}
+  for(let q=e.parentElement;q&&q!==document.body;q=q.parentElement)if(getComputedStyle(q).overflowX!=='visible'){
+   const b=q.getBoundingClientRect();if(r.left<b.left-1||r.right>b.right+1){out.push('обрезано: '+t);break}}}
+ return out.slice(0,5)}"""
+CTRL = "#top button,#main button,#main input,#main select,#main a,#share button,#share a"
+
+
+def c6(a):
+    p = a.p
+    long = "Очень длинное название товара, которое точно не поместится в одну строку на телефоне"
+    a.seed([item("i%d" % n, "Товар %02d" % n, need=True) for n in range(12)]
+           + [item("x1", long, "g2", need=True, qty=12, note="заметка", store_id="s1"), item("x2", "Корм", "g2", need=True, norm=3, stock=1)])
+
+    def fits(what, root=CTRL):
+        a.eq(p.evaluate(FITS, root), [], what)
+    for t, name in (("buy", "Купить"), ("cat", "Справочник"), ("stock", "Заначка")):
+        a.step(f"«{name}» на 375 точках")
+        a.tab(t)
+        fits(f"«{name}», списком")
+        if t != "stock":
+            a.click("#vTiles")
+            fits(f"«{name}», плитками")
+            a.click("#vList")
+    a.step("нижняя полоса не закрывает последний товар")
+    a.tab("buy")
+    p.evaluate("scrollTo(0,document.body.scrollHeight)")
+    last, bar = p.locator("#main .row").last.bounding_box(), p.locator("#share").bounding_box()
+    a.eq(last["y"] + last["height"] <= bar["y"] + 1, True, "Последний товар выше нижней полосы")
+    a.step("окна на телефоне")
+    a.click(a.row("Корм").locator("[data-act=editItem]"))
+    fits("Окно товара", "#modalRoot button,#modalRoot input,#modalRoot select")
+    expect(p.locator("#iSave"), "«Сохранить» не видно").to_be_in_viewport()
+    a.click("#modalRoot .mact [data-close]")
+    for act, sel in (("Справка", "[data-act=help]"), ("Настройки", "[data-act=settings]")):
+        a.click(sel)
+        expect(p.locator("#modalRoot h2"), "Окно не открылось").to_have_text(act)
+        fits(f"Окно «{act}»", "#modalRoot button,#modalRoot input,#modalRoot summary")
+        a.click("#modalRoot .mact [data-close]")
+    a.step("пальцем: + и ✓")
+    a.pause()
+    a.row("Товар 03").locator("[data-d='1']").tap()
+    expect(a.row("Товар 03").locator(".qn"), "+ пальцем").to_have_text("2")
+    a.pause()
+    a.row("Товар 03").locator(".check").tap()
+    expect(a.row("Товар 03"), "✓ пальцем").to_have_class(re.compile(r"\bdone\b"))
+    a.count(13)
+
+
+CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),
+          ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667)]
+
+
+# ---------------- запуск ----------------
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def reason(e):
+    s = re.sub(r"\x1b\[[0-9;]*m", "", str(e)).strip()
+    lines = [l.strip() for l in s.splitlines() if l.strip()]
+    head = lines[0] if lines else type(e).__name__
+    act = next((l for l in lines if l.startswith("Actual value:")), "")
+    if isinstance(e, PWError):
+        loc = next((l for l in lines if "waiting for" in l), "")
+        return "не удалось нажать или дождаться: " + (loc.replace("waiting for", "").strip(" -") or head)
+    now = act[13:].strip()[:120]
+    return head + ("" if not act else " (сейчас: " + ("такого на экране нет" if now == "None" else now) + ")")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--docs", default=DOCS)
+    ap.add_argument("--only", type=int, choices=range(1, len(CHECKS) + 1))
+    ap.add_argument("--limit", type=float, default=LIMIT)
+    ap.add_argument("--channel", default="msedge")
+    o = ap.parse_args()
+    if not os.path.exists(os.path.join(o.docs, "test-mock.html")):
+        print("Нет тестовой страницы:", os.path.join(o.docs, "test-mock.html"))
+        return 2
+    try:
+        html = page_html(o.docs)
+    except RuntimeError as e:
+        print(e)
+        return 2
+
+    def too_long():
+        print(f"Не уложились в {o.limit:g} с — остановлено, проверки не закончены", flush=True)
+        os._exit(2)
+    w = threading.Timer(o.limit, too_long)
+    w.daemon = True
+    w.start()
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=o.docs))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    t0, bad, done = time.time(), 0, 0
+    with sync_playwright() as pw:
+        try:
+            br = pw.chromium.launch(channel=o.channel, headless=True)
+        except PWError as e:
+            print("Браузер не запустился:", str(e).splitlines()[0])
+            return 2
+        for n, (title, fn, width, height) in enumerate(CHECKS, 1):
+            if o.only and o.only != n:
+                continue
+            a, t, err = None, time.time(), None
+            try:
+                a = App(br, base, html, width, height)
+                fn(a)
+                if a.bad:
+                    err = "; ".join(dict.fromkeys(a.bad))
+            except (AssertionError, PWError) as e:
+                err = reason(e) + (" | " + "; ".join(dict.fromkeys(a.bad)) if a and a.bad else "")
+            except Exception as e:  # сбой в самой проверке (например, в базе нет того, что искали) — тоже «не прошла»
+                err = f"{type(e).__name__}: {e}"
+            done += 1
+            if err:
+                bad += 1
+                print(f"НЕ ПРОШЛА {n}. {title} — шаг «{a.where if a else 'открытие'}»: {err}", flush=True)
+            else:
+                print(f"прошла    {n}. {title} ({time.time() - t:.1f} с)", flush=True)
+            if a:
+                a.ctx.close()
+        br.close()
+    print(f"\n{'Всё прошло' if not bad else 'Не прошло: %d' % bad} — проверок {done}, {time.time() - t0:.0f} с")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
