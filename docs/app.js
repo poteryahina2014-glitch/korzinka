@@ -291,8 +291,13 @@ function qtyHtml(it){
 function setQty(id,d){
   const it=S.items[id];if(!it)return;
   const q=(it.need?qtyOf(it):0)+d;
-  if(q<1)patch("items",id,{need:false,inCart:false,qty:null});
+  if(q<1)unneed(id);
   else patch("items",id,{need:true,qty:q});
+}
+// убрать из списка; разовый товар нигде, кроме списка, не виден — удаляется, как после покупки
+function unneed(id){
+  if(S.items[id].oneOff)return del("items",id);
+  patch("items",id,{need:false,inCart:false,qty:null});
 }
 function buyText(){
   const lines=[];
@@ -431,10 +436,16 @@ function auditSave(){
       // товар Заначки: дома ноль — в список вся норма (больше, если она сама поставила больше)
       if(+it.norm>0){p.stock=0;p.checkedAt=Date.now();p.qty=Math.max(+it.norm,it.need?qtyOf(it):0)}
       patch("items",id,p);
+    }else if(+it.norm>0){
+      // товар Заначки: «Есть» — запас полный, «докупить» снимается (её решение 29.11.2026)
+      const p={stock:Math.max(+it.stock||0,+it.norm),checkedAt:Date.now(),need:false,inCart:false,qty:null};
+      if(it.inCart)p.history=[...(it.history||[]),Date.now()].slice(-200);
+      if(it.need)removed++;
+      patch("items",id,p);
     }else if(it.need){
       // с ✓ «Купила» — значит, купленное уже дома: то же, что «Убрать купленное»
-      if(it.inCart)bought(id);else patch("items",id,{need:false,inCart:false,qty:null});
-      if(!S.items[id].need)removed++;
+      if(it.inCart)bought(id);else unneed(id);
+      if(!S.items[id]||!S.items[id].need)removed++;
     }
   }
   const parts=[];
