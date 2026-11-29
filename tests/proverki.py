@@ -7,10 +7,10 @@ r"""Проверки Корзинки: сами нажимают кнопки в
          --docs ПАПКА — проверить копию программы, --channel chrome — в Chrome
 Ответ: 0 — всё прошло, 1 — есть ошибки в программе, 2 — проверки не запустились или не уложились во время.
 """
-import argparse, functools, http.server, os, re, sys, threading, time, urllib.parse
+import argparse, functools, http.server, json, os, re, sys, tempfile, threading, time, urllib.parse
 
 sys.stdout.reconfigure(encoding="utf-8")
-LIMIT = 150          # секунд на всё
+LIMIT = 240          # секунд на всё
 WAIT = 4000          # мс на одно действие
 DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
 FONTS = ("fonts.googleapis.com", "fonts.gstatic.com")
@@ -470,8 +470,210 @@ def c6(a):
     a.count(13)
 
 
+def c7(a):
+    p = a.p
+    a.seed([item("i1", "Рис", norm=5), item("i2", "Гречка", norm=3, stock=3), item("i3", "Мука", norm=4, stock=1, need=True, qty=3),
+            item("i4", "Сахар", norm=2), item("i5", "Хлеб")])
+
+    def stock(n, v):
+        box = a.row(n).locator(".stock-in")
+        box.fill(str(v))
+        box.press("Tab")
+    a.tab("stock")
+    a.step("в Заначке только товары с нормой")
+    a.eq(lambda: p.locator("#main .srow2 .nm").all_inner_texts(), ["Гречка", "Мука", "Рис", "Сахар"], "Товары в Заначке")
+    a.step("есть 2 из 5 → в список 3")
+    stock("Рис", 2)
+    a.eq(lambda: {k: a.db("k_items", "Рис")[k] for k in ("stock", "need", "qty")}, dict(stock=2, need=True, qty=3), "«Рис» в базе")
+    expect(a.row("Рис"), "Нет «докупить 3»").to_contain_text("докупить 3")
+    a.step("есть сколько нужно → из списка")
+    stock("Мука", 4)
+    a.eq(lambda: {k: a.db("k_items", "Мука")[k] for k in ("stock", "need", "qty")}, dict(stock=4, need=False, qty=None), "«Мука» в базе")
+    a.step("− у полного запаса: 2 из 3 → в список 1")
+    a.click(a.row("Гречка").locator("[data-d='-1']"))
+    a.eq(lambda: {k: a.db("k_items", "Гречка")[k] for k in ("stock", "need", "qty")}, dict(stock=2, need=True, qty=1), "«Гречка» в базе")
+    a.eq(a.db("k_items", "Гречка")["checked_at"] is not None, True, "Время пересчёта записано")
+    a.step("купила 3 «Риса»: запас 5, из списка")
+    a.tab("buy")
+    a.count(2)
+    expect(a.row("Рис").locator(".qn"), "Сколько купить «Риса»").to_have_text("3")
+    a.click(a.row("Рис").locator(".check"))
+    a.step("купила 1 «Гречки» из одной: запас 3")
+    a.click(a.row("Гречка").locator(".check"))
+    a.click("[data-act=finish]")
+    a.eq(lambda: (a.db("k_items", "Рис")["stock"], a.db("k_items", "Рис")["need"]), (5, False), "«Рис» после покупки: запас и список")
+    a.eq(lambda: (a.db("k_items", "Гречка")["stock"], a.db("k_items", "Гречка")["need"]), (3, False), "«Гречка» после покупки")
+    a.step("купила меньше, чем надо: остаток в списке")
+    a.tab("stock")
+    stock("Рис", 1)
+    a.tab("buy")
+    a.click(a.row("Рис").locator("[data-d='-1']"))
+    a.click(a.row("Рис").locator("[data-d='-1']"))
+    expect(a.row("Рис").locator(".qn"), "Сколько купить «Риса» после −−").to_have_text("2")
+    a.click(a.row("Рис").locator(".check"))
+    a.click("[data-act=finish]")
+    a.eq(lambda: {k: a.db("k_items", "Рис")[k] for k in ("stock", "need", "qty")}, dict(stock=3, need=True, qty=2), "«Рис» купила 2 из 4")
+    a.see(a.row("Рис"), 1, "Остаток «Риса» пропал из списка")
+    a.step("не считали — после покупки так и «не считали»")
+    a.tab("cat")
+    a.click(a.row("Сахар").locator(".tog"))
+    a.tab("buy")
+    a.click(a.row("Сахар").locator(".check"))
+    a.click("[data-act=finish]")
+    a.eq(lambda: (a.db("k_items", "Сахар")["stock"], a.db("k_items", "Сахар")["need"]), (None, False), "«Сахар» без пересчёта")
+    a.step("добавить товар в Заначку снизу")
+    a.tab("stock")
+    p.locator("#saItem").select_option(label="Хлеб")
+    a.fill("#saNorm", "2")
+    a.click("#stockAdd [type=submit]")
+    a.eq(lambda: a.db("k_items", "Хлеб")["norm"], 2, "Норма «Хлеба» в базе")
+    a.see(a.row("Хлеб"), 1, "«Хлеба» нет в Заначке")
+
+
+def c8(a):
+    p = a.p
+    a.seed([item("i1", "Молоко"), item("i2", "Рис", norm=4, stock=1, need=True, in_cart=True, qty=3),
+            item("i3", "Хлеб", need=True), item("i4", "Мука", "g2", norm=3, stock=2), item("i5", "Корм сухой", "g2", need=True, in_cart=True),
+            item("i6", "свечи", one_off=True, need=True)])
+
+    def arow(n):
+        return p.locator("#main .arow", has=p.locator(f'.nm:text-is("{n}")'))
+
+    def ans(n, yes):
+        a.click(arow(n).locator(f"[data-v='{1 if yes else 0}']"))
+
+    def it(n, *k):
+        return lambda: tuple(a.db("k_items", n)[x] for x in k)
+    a.step("«Пройтись по дому» → все товары")
+    a.click("[data-act=auditStart]")
+    a.click("#modalRoot [data-all]")
+    a.eq(p.locator("#main .arow .nm").all_inner_texts(), ["Молоко", "Рис", "Хлеб", "Корм сухой", "Мука"], "Товары проверки (без разовых, по группам)")
+    save = p.locator("[data-act=auditSave]")
+    a.step("клавиши 1 и 2, повтор снимает ответ")
+    a.pause()
+    p.keyboard.press("2")
+    expect(arow("Молоко"), "Клавиша 2 — «Нет»").to_have_class(re.compile(r"\ba-no\b"))
+    ans("Молоко", False)
+    expect(arow("Молоко"), "Повторное «Нет» не сняло ответ").not_to_have_class(re.compile(r"\ba-no\b"))
+    ans("Молоко", False)
+    a.step("вкладка не бросает проверку")
+    a.tab("cat")
+    a.see(p.locator("#main .arow"), 0, "Вкладка не открылась во время проверки")
+    a.click(p.locator(".toolbar [data-act=auditStart]"))
+    expect(arow("Молоко"), "Проверка не продолжилась с ответами").to_have_class(re.compile(r"\ba-no\b"))
+    ans("Рис", True)
+    ans("Хлеб", True)
+    expect(save, "«Сохранить» до всех ответов").to_be_disabled()
+    ans("Корм сухой", False)
+    ans("Мука", False)
+    expect(p.locator(".abar"), "Итог проверки").to_contain_text("Не хватает: 3")
+    a.step("сохранить")
+    a.click(save)
+    expect(p.locator(".toast"), "Сообщение после проверки").to_have_text("Не хватает: 3, добавлено в список: 2, убрано из списка: 2")
+    a.eq(it("Молоко", "need", "qty"), (True, None), "«Нет» у ненужного → в список")
+    a.eq(it("Рис", "need", "in_cart", "stock"), (False, False, 4), "«Есть» у купленного → запас 1+3")
+    a.eq(it("Хлеб", "need"), (False,), "«Есть» у нужного → из списка")
+    a.eq(it("Корм сухой", "need", "in_cart"), (True, False), "«Нет» снимает ✓ «Купила»")
+    a.eq(it("Мука", "need", "stock", "qty"), (True, 0, 3), "«Нет» в Заначке → запас 0, вся норма")
+    a.eq(a.names, ["Молоко", "свечи", "Мука", "Корм сухой"], "Список «Купить» после проверки")
+    a.step("«Прервать» с ответами — вопрос, «Не сохранять»")
+    a.click("[data-act=auditStart]")
+    a.click(p.locator("#modalRoot [data-pick]", has_text="Питомцы"))
+    a.click("#aGo")
+    a.eq(p.locator("#main .arow .nm").all_inner_texts(), ["Корм сухой", "Мука"], "Проверка одной категории")
+    ans("Корм сухой", True)
+    a.click("[data-act=auditStop]")
+    w = a.ask("Сохранить отмеченное?")
+    a.answer(w.get_by_role("button").filter(has_text="Не").first.inner_text())
+    a.eq(it("Корм сухой", "need"), (True,), "Прерванная без сохранения проверка записала ответ")
+
+
+def c9(a):
+    p = a.p
+    full = os.path.join(a.docs, "test-data.json")
+    small = os.path.join(a.tmp, "малый.json")
+    with open(small, "w", encoding="utf-8") as f:
+        json.dump({"groups": {"x": {"name": " хлеб ", "emoji": "🍞", "order": 1}, "y": {"name": "Питомцы", "order": 2}}, "stores": {},
+                   "items": {"a": {"name": "Новое", "groupId": "x", "qty": "2"}, "d": {"name": "Новый корм", "groupId": "y"},
+                             "b": {"name": "Чужая группа", "groupId": "нет такой", "qty": "1 кг", "note": "н"},
+                             "c": {"name": " яблоки "}}}, f, ensure_ascii=False)
+
+    def load(path, how=None):
+        a.click("[data-act=settings]")
+        with p.expect_file_chooser() as fc:
+            a.click("#imp")
+            if how:
+                a.click(p.locator("#modalRoot").get_by_role("button", name=how))
+        fc.value.set_files(path)
+
+    def counts():
+        return tuple(len(a.db(t)) for t in ("k_groups", "k_stores", "k_items"))
+    a.step("пустая Корзинка — файл без вопроса")
+    load(full)
+    a.eq(counts, (11, 5, 72), "Группы, магазины, товары после загрузки")
+    expect(p.locator(".toast"), "Сообщение о загрузке").to_have_text("Загружено: 72 товаров")
+    a.eq(a.db("k_items", "Яблоки").get("qty"), None, "«1 кг» из старого файла попало в количество")
+    a.eq(all(r["group_id"] in {g["id"] for g in a.db("k_groups")} for r in a.db("k_items") if r["group_id"]), True, "Товары смотрят на свои группы")
+    a.tab("cat")
+    a.see(p.locator("#main .nm"), 72, "На экране не все товары")
+    a.step("тот же файл ещё раз, «Оставить и добавить» — без дублей")
+    load(full, "Оставить и добавить новые")
+    expect(p.locator(".toast"), "Сообщение о дублях").to_have_text("Загружено: 0 товаров, уже были: 72")
+    a.eq(counts, (11, 5, 72), "После повторной загрузки — дубли")
+    a.step("на другом устройстве удалили группу «Питомцы» — эта страница ещё помнит её")
+    p.evaluate("""()=>{const g=__db.k_groups.find(x=>x.name==='Питомцы').id;
+      __db.k_items=__db.k_items.filter(x=>x.group_id!==g);__db.k_groups=__db.k_groups.filter(x=>x.id!==g)}""")
+    a.step("добавить малый файл: группа по названию, чужая группа, число")
+    load(small, "Оставить и добавить новые")
+    a.eq(counts, (11, 5, 71), "После малого файла")
+    pets = next(g["id"] for g in a.db("k_groups") if g["name"] == "Питомцы")
+    a.eq(a.db("k_items", "Новый корм")["group_id"], pets, "«Новый корм» в заново созданной группе «Питомцы»")
+    bread = next(g["id"] for g in a.db("k_groups") if g["name"] == "Хлеб")
+    a.eq((a.db("k_items", "Новое")["group_id"], a.db("k_items", "Новое").get("qty")), (bread, 2), "«Новое»: в группе «Хлеб», количество 2")
+    a.eq(a.db("k_items", "Чужая группа")["group_id"], None, "Группа, которой нет, у товара")
+    a.step("«Удалить всё и загрузить файл»")
+    load(small, "Удалить всё и загрузить файл")
+    a.eq(counts, (2, 0, 4), "После замены")
+    a.see(p.locator("#main .nm"), 4, "На экране после замены")
+
+
+def c10(a):
+    p = a.p
+    a.seed([item("i1", "Молоко"), item("i2", "Хлеб", need=True)])
+    a.step("ответы базы приходят не по порядку — записи всё равно по порядку")
+    p.evaluate("window.__lag=(t,op)=>op==='update'&&!window.__l1?(window.__l1=1,300):0")
+    plus = a.row("Хлеб").locator("[data-d='1']")
+    a.pause()
+    plus.click()
+    plus.click()
+    p.clock.run_for(1000)
+    a.eq(lambda: a.db("k_items", "Хлеб")["qty"], 3, "Количество в базе после двух быстрых +")
+    a.eq([x[2].get("qty") for x in p.evaluate("__log")], [2, 3], "Порядок записей")
+    p.evaluate("window.__lag=null")
+    a.tab("cat")
+    a.step("нет связи: отметка не сохранилась — сказано, экран на месте")
+    seen = len(a.bad)
+    p.evaluate("window.__offline=true")
+    a.click(a.row("Молоко").locator(".tog"))
+    expect(p.locator(".toast"), "Нет сообщения о несохранённом").to_contain_text("Не удалось сохранить")
+    p.wait_for_timeout(100)
+    a.eq(a.names, ["Молоко", "Хлеб"], "Без связи пропал список")
+    a.eq(a.db("k_items", "Молоко")["need"], False, "База без связи")
+    a.step("связь вернулась: экран как в базе, новая запись проходит")
+    p.evaluate("window.__offline=false")
+    del a.bad[seen:]  # ошибки «нет связи» в журнале — ожидаемые
+    a.reload()
+    expect(a.row("Молоко"), "После связи «Молоко» всё ещё отмечено").not_to_have_class(re.compile(r"\bneed\b"))
+    a.count(1)
+    a.click(a.row("Молоко").locator(".tog"))
+    a.eq(lambda: a.db("k_items", "Молоко")["need"], True, "После сбоя запись того же товара не дошла")
+    a.count(2)
+
+
 CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),
-          ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667)]
+          ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667),
+          ("Заначка: норма − есть", c7, 1280, 800), ("Пройтись по дому", c8, 1280, 800), ("Загрузка файла без дублей", c9, 1280, 800),
+          ("Нет связи и очередь записи", c10, 1280, 800)]
 
 
 # ---------------- запуск ----------------
@@ -515,6 +717,7 @@ def main():
     w.daemon = True
     w.start()
 
+    App.docs, App.tmp = o.docs, tempfile.mkdtemp(prefix="korzinka-proverki-")  # свои файлы для загрузки — во временной папке
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=o.docs))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"

@@ -76,6 +76,8 @@ function del(col,id){
 async function load(){
   const rs=await Promise.all(COLS.map(c=>sb.from(TBL[c]).select("*")));
   const bad=rs.find(r=>r.error);
+  // уже загружено — значит, база есть, а пропала связь: экран не трогать, перечитаем при возвращении в приложение
+  if(bad&&loaded.items){console.error(bad.error);return}
   if(bad){console.error(bad.error);main.innerHTML=`<div class="empty"><b>База ещё не готова</b>Нужно один раз запустить файл 001_korzinka.sql в Supabase → SQL Editor.</div>`;return}
   const ir=rs[COLS.indexOf("items")].data;noQty=!!ir.length&&!("qty" in ir[0]);
   const first=!loaded.items;
