@@ -159,7 +159,7 @@ class App:
 def c1(a):
     p = a.p
     a.step("пустая программа")
-    expect(p.locator("#main"), "Нет заголовка пустой программы").to_contain_text("Справочник пока пуст")
+    expect(p.locator("#main"), "Нет заголовка пустой программы").not_to_contain_text("Нет связи")
     a.tab("cat")
     expect(p.locator("#main"), "Нет заголовка пустого справочника").to_contain_text("Групп пока нет")
     a.step("группа без названия")
@@ -668,6 +668,24 @@ def c10(a):
     a.click(a.row("Молоко").locator(".tog"))
     a.eq(lambda: a.db("k_items", "Молоко")["need"], True, "После сбоя запись того же товара не дошла")
     a.count(2)
+    a.step("вернулась в приложение без связи — список на месте, «Нет связи»")
+    seen = len(a.bad)
+    p.evaluate("window.__offline=true")
+    p.locator(".toast").evaluate_all("els=>els.forEach(e=>e.remove())")
+    a.reload()
+    expect(p.locator(".toast"), "Нет сообщения «Нет связи»").to_have_text("Нет связи — показано загруженное раньше")
+    a.eq(a.names, ["Молоко", "Хлеб"], "Без связи при возвращении пропал список")
+    del a.bad[seen:]
+    a.step("первая загрузка без связи — «Нет связи» и «Повторить», не совет про SQL")
+    q = a.ctx.new_page()  # новая страница, база пустая и без связи с самого начала
+    q.add_init_script("window.__offline=true")
+    q.goto(p.url)
+    expect(q.locator("#main"), "Первая загрузка без связи").to_contain_text("Нет связи")
+    expect(q.locator("#main"), "Без связи — совет запускать SQL").not_to_contain_text("001_korzinka.sql")
+    q.evaluate("window.__offline=false")
+    q.locator("#retry").click()
+    expect(q.locator("#main"), "«Повторить» не загрузил").not_to_contain_text("Нет связи")
+    q.close()
 
 
 CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),

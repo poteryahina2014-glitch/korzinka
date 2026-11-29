@@ -76,9 +76,18 @@ function del(col,id){
 async function load(){
   const rs=await Promise.all(COLS.map(c=>sb.from(TBL[c]).select("*")));
   const bad=rs.find(r=>r.error);
-  // уже загружено — значит, база есть, а пропала связь: экран не трогать, перечитаем при возвращении в приложение
-  if(bad&&loaded.items){console.error(bad.error);return}
-  if(bad){console.error(bad.error);main.innerHTML=`<div class="empty"><b>База ещё не готова</b>Нужно один раз запустить файл 001_korzinka.sql в Supabase → SQL Editor.</div>`;return}
+  if(bad){
+    const e=bad.error,why=e&&e.message||"";console.error(e);
+    const net=navigator.onLine===false||/failed to fetch|networkerror|load failed|network request/i.test(why);
+    // уже загружено — экран не трогать (сообщение «Не удалось сохранить» не перебивать), перечитаем при возвращении в приложение
+    if(loaded.items){if(!$(".toast"))toast(net?"Нет связи — показано загруженное раньше":"Не удалось обновить: "+why);return}
+    // совет про SQL — только если таблиц правда нет
+    const noTable=/42P01|PGRST205/.test(e&&e.code||"")||/does not exist|schema cache/i.test(why);
+    main.innerHTML=noTable?`<div class="empty"><b>База ещё не готова</b>Нужно один раз запустить файл 001_korzinka.sql в Supabase → SQL Editor.</div>`
+      :`<div class="empty"><b>${net?"Нет связи":"Не удалось загрузить"}</b>${net?"":`<p>${esc(why)}</p>`}<button class="btn" id="retry">Повторить</button></div>`;
+    const r=$("#retry");if(r)r.onclick=()=>load();
+    return;
+  }
   const ir=rs[COLS.indexOf("items")].data;noQty=!!ir.length&&!("qty" in ir[0]);
   const first=!loaded.items;
   COLS.forEach((c,i)=>{const o={};rs[i].data.forEach(r=>o[r.id]=fromRow(r));S[c]=o;loaded[c]=true});
