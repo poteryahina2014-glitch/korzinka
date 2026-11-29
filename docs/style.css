@@ -208,6 +208,7 @@ textarea.copy{min-height:200px;font-family:var(--f-body)}
 .toast .tact{pointer-events:auto;background:none;border:0;color:inherit;font:inherit;text-decoration:underline;padding:4px 0;cursor:pointer;white-space:nowrap}
 @media (max-width:520px){.brand{font-size:17px}.hrow{gap:8px}.tabs button{padding:7px 10px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
 .gear{color:var(--muted)}
 #top[hidden]{display:none}
 [hidden]{display:none!important}
@@ -268,3 +269,48 @@ img{max-width:100%}
 .ver{font-size:12px;opacity:.6;align-self:center}
 .upd-bar{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9999;display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:12px;background:var(--accent,#7a5cff);color:#fff;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.3);white-space:nowrap}
 .upd-bar button{border:0;border-radius:8px;padding:6px 10px;font:inherit;font-weight:600;background:#fff;color:#222;cursor:pointer}
+
+/* телефон (эскиз 29.11.2026): шапка в одну строку, компактные строки, нижняя полоса в одну строку — списку больше места */
+.share .sm,.vsw2{display:none}
+.banner.rem{font:inherit;text-align:left;cursor:pointer}
+.chip.walk{border-color:var(--accent);color:var(--accent)}
+.chip.walk.on{background:var(--accent);color:var(--accent-ink)}
+@media (max-width:599.98px){
+  .hrow{flex-wrap:nowrap;gap:2px;padding-block:9px}
+  .brand,header .viewsw{display:none}
+  .tabs{flex:1;min-width:0;gap:2px}
+  .tabs button{flex:1 1 auto;justify-content:center;padding:7px 3px;font-size:14px;gap:3px}
+  .tabs .cnt{min-width:18px;padding:1px 4px;font-size:11px}
+  header .edit.gear{width:30px;padding:6px 0;display:grid;place-items:center}
+  main{gap:9px;padding-block:10px 90px}
+  .vlbl{display:none}
+  .viewbar{flex-wrap:nowrap}
+  .seg button{padding:6px 9px;font-size:13px}
+  .vsw2{display:flex;margin-left:auto;flex:none}
+  .vsw2 button{padding:6px 9px}
+  .banner.rem{flex-direction:row;align-items:center;gap:8px;padding:7px 10px;font-size:13.5px;font-weight:600;color:var(--need-ink);border-radius:11px}
+  .bnames{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #quick{flex-wrap:nowrap;gap:6px}
+  #quick input{flex:1 1 auto;padding:8px 11px}
+  #quick select{flex:0 0 64px;padding:8px 4px}
+  #quick .btn{padding:8px 14px}
+  .group{gap:5px}
+  .gtitle{font-size:13.5px;gap:6px}
+  .gtitle .em{font-size:15px}
+  .row{gap:8px;padding:6px 8px;min-height:50px}
+  .row .pic{width:34px;height:34px;font-size:19px;border-radius:9px}
+  .check{width:26px;height:26px}
+  .nm{overflow-wrap:break-word;hyphens:auto}
+  .qst{gap:2px}
+  .qst .btn{padding:3px 8px}
+  .qst .qn{min-width:18px}
+  .row .edit{padding:4px}
+  .share{padding-top:8px;padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+  .share .wrap{flex-wrap:nowrap;gap:6px}
+  .share .lbl,.share .lg{display:none}
+  .share .sm{display:inline}
+  #btnFinish{margin-right:auto}
+  #btnCopy,#btnShare,#lnkTg,#lnkWa{width:40px;padding:8px 0;justify-content:center}
+}
+/* проверка: под полосой «Сохранить» ничего не просвечивает (зазор до низа экрана закрыт фоном) */
+.abar::after{content:"";position:absolute;left:-13px;right:-13px;top:100%;height:calc(9px + env(safe-area-inset-bottom,0px));background:var(--bg)}

@@ -360,6 +360,7 @@ function render(){
   $("#lnkWa").href="https://wa.me/?text="+encodeURIComponent(text);
   const left=needAll.filter(i=>!i.inCart&&inFilter(i)).length;
   $("#shareLbl").textContent=left?`Осталось купить: ${left}`:needAll.some(inFilter)?"Всё куплено":"Список пуст";
+  $("#btnFinish").hidden=!phone();$("#btnFinish").disabled=!needAll.some(i=>i.inCart&&inFilter(i));
   // don't wipe a stock count the user is typing when a live update arrives
   if(document.activeElement&&document.activeElement.classList.contains("stock-in"))return;
   const typed=["quickName","saItem","saNorm","saEvery"].map(k=>document.getElementById(k)).filter(Boolean)
@@ -441,7 +442,7 @@ function auditAnswer(id,v){
   render();
 }
 function auditSave(){
-  const ans=audit.ans;audit=null;settle();tab="buy";ls.set("tab",tab);render();
+  const ans=audit.ans;audit=null;settle();tab="buy";ls.set("tab",tab);render();window.scrollTo(0,0);
   let miss=0,added=0,removed=0;
   for(const [id,has] of Object.entries(ans)){const it=S.items[id];if(!it)continue;
     if(!has){
@@ -515,22 +516,28 @@ function renderStock(){
   return h;
 }
 
-function storeChips(){
+function storeChips(walk){
   const need=Object.values(S.items).filter(i=>i.need);
   // числа — сколько осталось купить; магазин с одним купленным остаётся на месте (0)
   const has=f=>need.filter(i=>f(S.stores[i.storeId]?i.storeId:""));
   const cnt=f=>has(f).filter(i=>!i.inCart).length;
-  let h=`<div class="chips" role="group" aria-label="Магазин"><button class="chip" data-act="sf" data-s="all" aria-pressed="${storeFilter==="all"}">Все <span class="cnt">${need.filter(i=>!i.inCart).length}</span></button>`;
+  let h=`<div class="chips" role="group" aria-label="Магазин">${walk?`<button class="chip walk${audit?" on":""}" data-act="auditStart">✓ ${walkLabel()}</button>`:""}<button class="chip" data-act="sf" data-s="all" aria-pressed="${storeFilter==="all"}">Все <span class="cnt">${need.filter(i=>!i.inCart).length}</span></button>`;
   storesSorted().forEach(s=>{const n=cnt(x=>x===s.id);if(!has(x=>x===s.id).length&&storeFilter!==s.id)return;
     h+=`<button class="chip" data-act="sf" data-s="${esc(s.id)}" aria-pressed="${storeFilter===s.id}">${esc(s.emoji||"")} ${esc(s.name)} <span class="cnt">${n}</span></button>`});
   const nn=cnt(x=>!x);if(has(x=>!x).length&&Object.keys(S.stores).length)h+=`<button class="chip" data-act="sf" data-s="none" aria-pressed="${storeFilter==="none"}">Где угодно <span class="cnt">${nn}</span></button>`;
   return h+`</div>`;
 }
 
+// телефон: шапка в одну строку, вид ≡/▦ — в строке «Группировать», нижняя полоса в одну строку (эскиз 29.11.2026)
+const phoneMq=matchMedia("(max-width:599.98px)");
+const phone=()=>phoneMq.matches;
+phoneMq.addEventListener("change",()=>render());
 function viewbar(){
   const o=[["cat","Категории"],["store","Магазины"],["none","Без групп"]];
-  return `<div class="viewbar">Группировать:<div class="seg" role="group" aria-label="Группировка">${o.map(([v,t])=>`<button data-act="gb" data-v="${v}" aria-pressed="${groupBy===v}">${t}</button>`).join("")}</div></div>`;
+  const vs=phone()?`<div class="viewsw vsw2" role="group" aria-label="Вид"><button data-view="list" title="Списком" aria-label="Списком" aria-pressed="${view==="list"}">${$("#vList").innerHTML}</button><button data-view="tiles" title="Плитками" aria-label="Плитками" aria-pressed="${view==="tiles"}">${$("#vTiles").innerHTML}</button></div>`:"";
+  return `<div class="viewbar"><span class="vlbl">Группировать:</span><div class="seg" role="group" aria-label="Группировка">${o.map(([v,t])=>`<button data-act="gb" data-v="${v}" aria-pressed="${groupBy===v}">${t}</button>`).join("")}</div>${vs}</div>`;
 }
+const walkLabel=()=>audit?`Продолжить проверку · ${audit.ids.filter(id=>audit.ans[id]!==undefined).length} из ${audit.ids.length}`:"Пройтись по дому";
 
 // купленное бледнеет на месте; вниз группы уходит, только когда она сменила вкладку, магазин или группировку
 let sunk=new Set();
@@ -538,17 +545,21 @@ function settle(){sunk=new Set(Object.keys(S.items).filter(id=>S.items[id].need&
 function renderBuy(){
   let h=viewbar();
   const od=overdue();
-  if(od.length)h+=`<div class="banner"><b>Пора пересчитать запасы</b>${od.map(i=>esc(i.name)).join(", ")}<button class="btn pri" data-act="gotoStock">Открыть Заначку</button></div>`;
-  h+=`<button class="btn acta${audit?" pri":""}" data-act="auditStart">✓ ${audit?`Продолжить проверку · ${audit.ids.filter(id=>audit.ans[id]!==undefined).length} из ${audit.ids.length}`:"Пройтись по дому"}</button>`;
-  if(Object.keys(S.stores).length)h+=storeChips();
+  const ph=phone(),chips=!!Object.keys(S.stores).length;
+  if(od.length)h+=ph?`<button class="banner rem" data-act="gotoStock"><span class="bnames">⏰ Пересчитать: ${od.map(i=>esc(i.name)).join(", ")}</span><span aria-hidden="true">›</span></button>`
+    :`<div class="banner"><b>Пора пересчитать запасы</b>${od.map(i=>esc(i.name)).join(", ")}<button class="btn pri" data-act="gotoStock">Открыть Заначку</button></div>`;
+  // на телефоне «Пройтись по дому» — первой кнопкой в строке магазинов
+  if(!(ph&&chips))h+=`<button class="btn acta${audit?" pri":""}" data-act="auditStart">✓ ${walkLabel()}</button>`;
+  if(chips)h+=storeChips(ph);
   const st=S.stores[storeFilter],site=st&&safeUrl(st.url);
   if(site)h+=`<div class="storebar"><span class="sum"></span>${site?`<a class="btn" href="${esc(site)}" target="_blank" rel="noopener">Открыть сайт ${esc(st.name)} ↗</a>`:""}</div>`;
   h+=`<form class="toolbar" id="quick" autocomplete="off">
     <input id="quickName" placeholder="Добавить разово" aria-label="Название товара">
     <select id="quickGroup" aria-label="Группа">${groupOptions(quickGroup)}</select>
-    <button class="btn pri" type="submit">Добавить</button></form>`;
+    <button class="btn pri" type="submit" aria-label="Добавить">${ph?"＋":"Добавить"}</button></form>`;
   const inCart=Object.values(S.items).filter(i=>i.need&&i.inCart&&inFilter(i)).length;
-  if(Object.values(S.items).some(i=>i.need&&inFilter(i)))h+=`<div class="cartbar"><span>Куплено: ${inCart}</span><button class="btn pri" data-act="finish"${inCart?"":" disabled"}>Убрать купленное</button></div>`;
+  // на телефоне «Убрать купленное» — в нижней полосе (#btnFinish)
+  if(!ph&&Object.values(S.items).some(i=>i.need&&inFilter(i)))h+=`<div class="cartbar"><span>Куплено: ${inCart}</span><button class="btn pri" data-act="finish"${inCart?"":" disabled"}>Убрать купленное</button></div>`;
   let any=false;
   buckets(allItems().filter(i=>i.need&&inFilter(i))).forEach(b=>{
     const its=b.items.sort((a,c)=>sunk.has(a.id)-sunk.has(c.id));
@@ -716,6 +727,8 @@ function finishShopping(){
   toast(`Куплено: ${ids.length}`+(left?`, ещё докупить: ${left}`:""),5000,{label:"Вернуть",fn:back});
 }
 
+// телефон: «Убрать купленное» в нижней полосе (без data-act — на компьютере та же кнопка в списке)
+$("#btnFinish").addEventListener("click",e=>{if(e.detail)shifted();finishShopping()});
 $("#btnCopy").addEventListener("click",()=>{
   const text=buyText();if(!text)return;
   const fallback=()=>guard(()=>openModal(`<h2>Скопируйте список</h2><div class="fld"><textarea class="copy" id="copyTa" readonly>${esc(text)}</textarea></div><div class="mact"><button class="btn pri" data-close>Готово</button></div>`,m=>{const ta=m.querySelector("#copyTa");ta.focus();ta.select()}));
@@ -727,7 +740,7 @@ if(navigator.share){$("#btnShare").hidden=false;$("#btnShare").addEventListener(
 /* ---------- modals ---------- */
 /* ---------- справка: все пояснения — здесь, а не на экране ---------- */
 const HELP=[
-  ["Купить","Когда что-то закончится, отметь это в «Справочнике» — товар сразу попадёт сюда. Список того, что надо купить, по группам или магазинам (переключатель вверху: «Категории», «Магазины», «Без групп»). Купила — отметь ✓: товар бледнеет, а вниз группы уходит, когда сменишь вкладку, магазин или группировку. «Убрать купленное» убирает отмеченное из списка и сбрасывает количество; выбран магазин — только то, что под ним видно. Числа на вкладке и у магазинов — сколько осталось купить. Кнопки − и + — сколько купить; − на единице убирает товар из списка. Убрала по ошибке — «Вернуть» в сообщении внизу (и после «Убрать купленное» тоже), пока оно видно. «Добавить разово» — для того, чего нет в справочнике (например, «свечи для торта»): после покупки исчезнет совсем. Вверху справа — вид: списком или плитками (нажатие по плитке — то же, что ✓). Внизу — отправить список: скопировать, в Telegram или WhatsApp."],
+  ["Купить","Когда что-то закончится, отметь это в «Справочнике» — товар сразу попадёт сюда. Список того, что надо купить, по группам или магазинам (переключатель вверху: «Категории», «Магазины», «Без групп»). Купила — отметь ✓: товар бледнеет, а вниз группы уходит, когда сменишь вкладку, магазин или группировку. «Убрать купленное» убирает отмеченное из списка и сбрасывает количество; выбран магазин — только то, что под ним видно. Числа на вкладке и у магазинов — сколько осталось купить. Кнопки − и + — сколько купить; − на единице убирает товар из списка. Убрала по ошибке — «Вернуть» в сообщении внизу (и после «Убрать купленное» тоже), пока оно видно. «Добавить разово» — для того, чего нет в справочнике (например, «свечи для торта»): после покупки исчезнет совсем. Вверху справа — вид: списком или плитками (нажатие по плитке — то же, что ✓). Внизу — отправить список: скопировать, в Telegram или WhatsApp. На телефоне внизу же «Убрать купленное», вид ≡/▦ — в строке «Категории / Магазины», «✓ Пройтись по дому» — первой кнопкой в строке магазинов, а напоминание «Пересчитать» — одной строкой (нажми — откроется Заначка)."],
   ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары — вернуть нельзя. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ищет по названию и заметке, слова — в любом порядке, понимает и английскую раскладку («vjkjrj» — «молоко»). Ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
   ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт; у товара Заначки «Есть» значит «запас полный»: запас станет равен норме. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
   ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. «Убрать купленное» прибавит купленное к запасу; если запас ещё не считали («?»), он так и останется несчитанным. «Проверять раз в, дней» — как часто напоминать пересчитать."],
