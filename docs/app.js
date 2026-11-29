@@ -291,8 +291,13 @@ function qtyHtml(it){
 function setQty(id,d){
   const it=S.items[id];if(!it)return;
   const q=(it.need?qtyOf(it):0)+d;
-  if(q<1)unneed(id);
+  if(q<1){const back=snapshot([id]);unneed(id);toast("Убрано из списка",5000,{label:"Вернуть",fn:back})}
   else patch("items",id,{need:true,qty:q});
+}
+// запомнить товары как есть; вернуть — то, что изменилось, обратно, удалённый разовый — заново
+function snapshot(ids){
+  const was=ids.filter(id=>S.items[id]).map(id=>[id,{...S.items[id]}]);
+  return ()=>was.forEach(([id,v])=>S.items[id]?patch("items",id,v):put("items",id,v));
 }
 // убрать из списка; разовый товар нигде, кроме списка, не виден — удаляется, как после покупки
 function unneed(id){
@@ -317,6 +322,15 @@ function groupOptions(sel){
 }
 // товар с тем же названием (регистр, ё/е и пробелы не важны)
 const nameKey=s=>String(s||"").trim().toLowerCase().replace(/ё/g,"е").replace(/\s+/g," ");
+// поиск в «Справочнике»: по названию и заметке, лишние пробелы не мешают, слова в любом порядке;
+// набрано в английской раскладке («vjkjrj») — ищет и как по-русски («молоко»)
+const KB_EN="qwertyuiop[]asdfghjkl;'zxcvbnm,.`",KB_RU="йцукенгшщзхъфывапролджэячсмитьбюе";
+const fromEn=s=>[...s].map(c=>{const k=KB_EN.indexOf(c);return k<0?c:KB_RU[k]}).join("");
+function found(it,q){
+  q=nameKey(q);if(!q)return true;
+  const hay=nameKey(it.name+" "+(it.note||""));
+  return [q,fromEn(q)].some(v=>v.split(" ").every(w=>hay.includes(w)));
+}
 const sameName=(name,exceptId)=>allItems().find(i=>i.id!==exceptId&&(i.need||!i.oneOff)&&nameKey(i.name)===nameKey(name));
 /* ---------- render ---------- */
 function picHtml(it){
@@ -551,9 +565,9 @@ function renderBuy(){
 function renderCat(){
   let h=viewbar()+`<div class="toolbar"><input id="q" type="search" placeholder="Найти товар" value="${esc(query)}" aria-label="Поиск"><button class="btn" data-act="addItem">+ Товар</button><button class="btn" data-act="addGroup">+ Группа</button><button class="btn" data-act="stores" aria-label="Магазины">🏬</button><button class="btn${audit?" pri":""}" data-act="auditStart" aria-label="${audit?"Продолжить проверку":"Проверка: что есть, чего нет"}">✓</button></div>`;
   if(!groupsSorted().length)return h+`<div class="empty"><b>Групп пока нет</b></div>`;
-  const q=query.trim().toLowerCase();
+  const q=nameKey(query);
   let shown=0;
-  buckets(allItems().filter(i=>!i.oneOff&&(!q||String(i.name).toLowerCase().includes(q)))).forEach(b=>{
+  buckets(allItems().filter(i=>!i.oneOff&&found(i,q))).forEach(b=>{
     if(!b.items.length&&(q||b.kind!=="cat"))return;shown++;
     h+=groupHtml(b,b.items,"cat");
   });
@@ -696,9 +710,10 @@ function bought(id){
 function finishShopping(){
   const ids=Object.keys(S.items).filter(id=>{const i=S.items[id];return i.need&&i.inCart&&inFilter(i)});
   if(!ids.length)return;
+  const back=snapshot(ids);
   ids.forEach(id=>bought(id));
   const left=ids.filter(id=>S.items[id]&&S.items[id].need).length;
-  toast(`Куплено: ${ids.length}`+(left?`, ещё докупить: ${left}`:""),left?4000:0);
+  toast(`Куплено: ${ids.length}`+(left?`, ещё докупить: ${left}`:""),5000,{label:"Вернуть",fn:back});
 }
 
 $("#btnCopy").addEventListener("click",()=>{
@@ -714,7 +729,7 @@ if(navigator.share){$("#btnShare").hidden=false;$("#btnShare").addEventListener(
 const HELP=[
   ["Купить","Когда что-то закончится, отметь это в «Справочнике» — товар сразу попадёт сюда. Список того, что надо купить, по группам или магазинам (переключатель вверху: «Категории», «Магазины», «Без групп»). Купила — отметь ✓: товар бледнеет, а вниз группы уходит, когда сменишь вкладку, магазин или группировку. «Убрать купленное» убирает отмеченное из списка и сбрасывает количество; выбран магазин — только то, что под ним видно. Числа на вкладке и у магазинов — сколько осталось купить. Кнопки − и + — сколько купить; − на единице убирает товар из списка. «Добавить разово» — для того, чего нет в справочнике (например, «свечи для торта»): после покупки исчезнет совсем. Вверху справа — вид: списком или плитками (нажатие по плитке — то же, что ✓). Внизу — отправить список: скопировать, в Telegram или WhatsApp."],
   ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары — вернуть нельзя. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
-  ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
+  ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт; у товара Заначки «Есть» значит «запас полный»: запас станет равен норме. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
   ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. «Убрать купленное» прибавит купленное к запасу; если запас ещё не считали («?»), он так и останется несчитанным. «Проверять раз в, дней» — как часто напоминать пересчитать."],
   ["Несохранённое","Закрываешь окно с изменениями (Esc, ✎ у другого товара, на телефоне — нажатие мимо окна) — спрошу: сохранить, не сохранять или остаться. «Отмена» закрывает без вопроса. Если товар с таким же названием уже есть, предупрежу."],
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
@@ -939,7 +954,13 @@ function shrink(file){
 }
 
 let tt=null;
-function toast(msg,ms){let el=$(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}el.textContent=msg;clearTimeout(tt);tt=setTimeout(()=>el.remove(),ms||(/^Не удалось/.test(msg)?7000:2200))}
+// act — кнопка в сообщении ({label, fn}), например «Вернуть». Сообщение нажатий не ловит (кроме своей кнопки):
+// под ним остаются рабочими − / + / ✎ строки; над полосой «Отправить список» — по её настоящей высоте
+function toast(msg,ms,act){let el=$(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}
+  el.textContent=msg;
+  if(act){const b=document.createElement("button");b.type="button";b.className="tact";b.textContent=act.label;b.onclick=()=>{clearTimeout(tt);el.remove();act.fn()};el.append(b)}
+  const sh=$("#share");el.style.bottom=sh&&!sh.hidden&&sh.offsetHeight?sh.offsetHeight+10+"px":"";
+  clearTimeout(tt);tt=setTimeout(()=>el.remove(),ms||(/^Не удалось/.test(msg)?7000:2200))}
 
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.error(e));
 })();

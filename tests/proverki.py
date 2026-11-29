@@ -696,10 +696,44 @@ def c10(a):
     q.close()
 
 
+def c11(a):
+    p = a.p
+    a.seed([item("i1", "Молоко", note="Сонечко"), item("i2", "Зубная паста", "g2"), item("i3", "Хлеб", need=True),
+            item("i4", "свечи", one_off=True, need=True, in_cart=True), item("i5", "Рис", norm=4, stock=1, need=True, in_cart=True, qty=3)])
+
+    def it(n, *k):
+        return lambda: None if a.db("k_items", n) is None else tuple(a.db("k_items", n)[x] for x in k)
+    a.step("поиск в «Справочнике»: раскладка, лишние пробелы, заметка, слова в любом порядке")
+    a.tab("cat")
+    for q, want in (("vjkjrj", ["Молоко"]), ("  зубная   паста ", ["Зубная паста"]), ("сонечко", ["Молоко"]), ("паста зубная", ["Зубная паста"])):
+        a.fill("#q", q)
+        a.eq(a.names, want, f"Поиск «{q}»")
+    a.fill("#q", "")
+    a.step("− на единице → «Вернуть»")
+    a.tab("buy")
+    a.click(a.row("Хлеб").locator("[data-d='-1']"))
+    expect(p.locator(".toast"), "Нет сообщения с «Вернуть»").to_contain_text("Вернуть")
+    a.step("сообщение не ловит нажатия и не заходит на полосу «Отправить список»")
+    a.eq(lambda: p.evaluate("()=>{const r=document.querySelector('.toast').getBoundingClientRect();"
+                            "return !!document.elementFromPoint(r.left+8,r.top+r.height/2).closest('.toast')}"), False,
+         "Сообщение закрывает нажатия под собой")
+    a.eq(lambda: p.evaluate("()=>document.querySelector('.toast').getBoundingClientRect().bottom<=document.querySelector('#share').getBoundingClientRect().top"),
+         True, "Сообщение заходит на полосу «Отправить список»")
+    a.click(".toast .tact")
+    a.eq(it("Хлеб", "need"), (True,), "«Вернуть» после − не вернул товар в список")
+    a.step("«Убрать купленное» → «Вернуть»")
+    a.click("[data-act=finish]")
+    a.eq(it("свечи", "need"), None, "Разовый купленный остался в базе")
+    a.eq(it("Рис", "stock"), (4,), "Запас после покупки")
+    a.click(".toast .tact")
+    a.eq(it("свечи", "need", "in_cart"), (True, True), "«Вернуть» не вернул разовый товар")
+    a.eq(it("Рис", "need", "in_cart", "stock", "qty"), (True, True, 1, 3), "«Вернуть» не вернул запас и список")
+
+
 CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),
           ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667),
           ("Заначка: норма − есть", c7, 1280, 800), ("Пройтись по дому", c8, 1280, 800), ("Загрузка файла без дублей", c9, 1280, 800),
-          ("Нет связи и очередь записи", c10, 1280, 800)]
+          ("Нет связи и очередь записи", c10, 1280, 800), ("Поиск и «Вернуть»", c11, 375, 667)]
 
 
 # ---------------- запуск ----------------

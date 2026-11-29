@@ -204,7 +204,8 @@ textarea.copy{min-height:200px;font-family:var(--f-body)}
 .ov.ask .mact{flex-wrap:nowrap}
 .ov.ask .btn{flex:1;justify-content:center;padding:9px 6px;font-size:14px}
 
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:99px;font-weight:600;font-size:14px;box-shadow:var(--shadow)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:30;background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:99px;font-weight:600;font-size:14px;box-shadow:var(--shadow);pointer-events:none;display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);width:max-content}
+.toast .tact{pointer-events:auto;background:none;border:0;color:inherit;font:inherit;text-decoration:underline;padding:4px 0;cursor:pointer;white-space:nowrap}
 @media (max-width:520px){.brand{font-size:17px}.hrow{gap:8px}.tabs button{padding:7px 10px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .gear{color:var(--muted)}
