@@ -1,0 +1,83 @@
+/* Новогодняя страничка (ny.js). Свои цвета — только пока она открыта (body.ny-on), окна и шапка тоже в них */
+body.ny-on{
+  --bg:#10241f; --surface:#17302a; --surface-2:#1e3b33; --ink:#f5f0e2; --muted:#a9beb2; --line:#31554a;
+  --accent:#ff9a3d; --accent-ink:#2a1500; --accent-soft:#4a3418;
+  --need:#f0bd45; --need-bg:#3a3014; --need-ink:#f6d68a; --danger:#ff8a7a; --shadow:0 1px 2px rgba(0,0,0,.3);
+  color-scheme:dark;background:radial-gradient(120% 70% at 50% 0,#1d4439 0,#10241f 70%) fixed #10241f}
+.ny-on main{position:relative;z-index:1}
+.nysnow{position:fixed;inset:0;z-index:0;pointer-events:none}
+.nybtn{font-size:19px;line-height:1}
+.nybtn[aria-pressed="true"]{background:var(--accent-soft)}
+
+.ny{container-type:inline-size;display:flex;flex-direction:column;gap:14px}
+.nyhero{position:relative;height:250px;border-radius:20px;overflow:hidden;background:#17302a center/cover;display:flex;align-items:flex-end;gap:12px;padding:16px 20px;border:1px solid var(--line)}
+.nyhero::after{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(10,26,22,.92),rgba(10,26,22,.5) 32%,transparent 62%)}
+.nyhero>*{position:relative;z-index:1}
+.nyhero h1{margin:0 auto 0 0;font:700 26px/1.2 var(--f-display);display:flex;align-items:center;gap:8px;color:#fff}
+.nyhero h1 b{color:#ffd27a}
+.nyhero span{font-weight:700;color:#ffd27a;white-space:nowrap}
+.nyyr{border:0;background:rgba(10,26,22,.55);color:#fff;border-radius:10px;width:34px;height:34px;font-size:20px;line-height:1}
+.nyyr:disabled{visibility:hidden}
+.s-g .nyhero{background-image:url(img/ny-gifts.webp)}
+.s-m .nyhero{background-image:url(img/ny-menu.webp)}
+.s-p .nyhero{background-image:url(img/ny-food.webp)}
+
+.nytabs{display:flex;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:4px}
+.nytabs button{flex:1 1 auto;min-height:42px;border:0;background:none;border-radius:10px;font-weight:700;white-space:nowrap;padding:0 4px}
+.nytabs i{font-style:normal;margin-right:6px}
+.nytabs button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.nycopy{align-self:center}
+.nysec{display:none;flex-direction:column;gap:12px;min-width:0}
+.s-g [data-s="g"].nysec,.s-m [data-s="m"].nysec,.s-p [data-s="p"].nysec{display:flex}
+.nysec h2{display:flex;align-items:baseline;gap:8px;margin:0;font:500 16px var(--f-display)}
+.nysec h2 small{margin-left:auto;font:600 13px var(--f-body);color:var(--muted)}
+
+.nycard{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.nyhd{display:flex;align-items:center;gap:9px;width:100%;border:0;background:none;padding:11px 14px;font-weight:700;text-align:left}
+.nyhd i{font-style:normal;font-size:20px}
+.nyhd span{flex:1;min-width:0;overflow-wrap:anywhere}
+.nyhd em{font-style:normal;color:var(--muted);font-weight:400}
+.nyrow{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:4px 12px 4px 14px;border:0;border-top:1px solid var(--line);background:none;text-align:left}
+.nyt{flex:1;min-width:0;border:0;background:none;padding:6px 0;text-align:left;overflow-wrap:anywhere;font-weight:600}
+.nyt small{color:var(--muted);font-weight:500;font-size:12.5px}
+[data-ny="open"]{display:flex;align-items:center;gap:8px}
+[data-ny="open"] small{margin-left:auto;white-space:nowrap}
+.nyst{flex:none;width:104px;min-height:36px;border-radius:99px;border:1px solid var(--line);background:none;font-weight:700;font-size:13px;color:var(--muted)}
+.nyst.s1{border-color:var(--accent);color:var(--accent)}
+.nyst.s2{background:#7fd0a0;border-color:#7fd0a0;color:#0c2418}
+.nyadd{display:flex;border-top:1px solid var(--line)}
+.nycard.solo .nyadd{border-top:0}
+.nyadd input{flex:1;min-width:0;border:0;background:none;padding:12px 14px;outline-offset:-2px}
+.nyadd input::placeholder{color:var(--muted);opacity:1}
+.nyadd button{width:48px;flex:none;border:0;background:none;color:#ffd27a;font-size:20px}
+.nying{background:var(--surface-2);border-top:1px solid var(--line)}
+.nychips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px}
+.nychips span{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:99px;padding-left:11px;font-size:13.5px;background:var(--surface)}
+.nychips button{border:0;background:none;color:var(--muted);padding:6px 10px 6px 7px}
+.nycard>.nyprod:first-child{border-top:0}
+.nyprod .nyt small{display:block}
+.nyck{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--accent);display:grid;place-items:center;font-style:normal;font-weight:700;font-size:14px;color:transparent}
+.nyprod.home .nyck,.nyprod.sent .nyck{background:var(--line);border-color:var(--line);color:#7fd0a0}
+.nyprod.home .nyt,.nyprod.sent .nyt{color:var(--muted)}
+.nygo{position:sticky;bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+.nygo .btn{width:100%;justify-content:center;min-height:50px;font-size:16px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
+.nygo .btn:disabled{opacity:1;background:var(--surface-2);color:var(--muted);border-color:var(--line)}
+
+/* хватает места — все три раздела рядом, картинка всегда с котом */
+@container (min-width:840px){
+  .nytabs{display:none}
+  .nyhero{background-image:url(img/ny-gifts.webp)!important}
+  .nycols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+  .ny .nysec{display:flex}
+}
+@media (max-width:599.98px){
+  .ny{gap:10px}
+  .nyhero{height:180px;border-radius:16px;padding:12px 14px}
+  .nyhero h1{font-size:20px}
+  header .nybtn{display:grid;place-items:center;width:30px;padding:6px 0}
+}
+
+/* с кнопкой 🎄 шапка остаётся в одну строку */
+@media (min-width:1100px) and (max-width:1399.98px){.hrow:has(#tabNy:not([hidden])) .brand{font-size:0;gap:0}}
+@media (max-width:599.98px){.hrow:has(#tabNy:not([hidden])) .tabs button{font-size:13px;padding-inline:2px}}
+@media (min-width:1100px) and (max-width:1239.98px){.hrow:has(#tabNy:not([hidden])){gap:3px}.hrow:has(#tabNy:not([hidden])) .tabs button{font-size:13.5px;padding-inline:4px}.hrow:has(#tabNy:not([hidden])) .viewsw button{padding-inline:7px}}

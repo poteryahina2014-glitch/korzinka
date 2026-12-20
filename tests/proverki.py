@@ -739,10 +739,116 @@ def c11(a):
     a.eq(it("Рис", "need", "in_cart", "stock", "qty"), (True, True, 1, 3), "«Вернуть» не вернул запас и список")
 
 
+def ny_day(a, iso):
+    """поставить дату и перечитать базу, чтобы шапка перерисовалась"""
+    a.p.clock.set_system_time(iso)
+    a.reload()
+
+
+def c12(a):
+    p = a.p
+    a.step("🎄 в шапке видна только с 1 декабря по 15 января")
+    a.seed([item("i1", "Яйца"), item("i2", "Консервы (горошек, кукуруза)", norm=3, stock=1, checked_at="2027-12-01T10:00:00Z"),
+            item("i3", "Рис")])
+    b = p.locator("#tabNy")
+    for day, n in (("2027-11-30T12:00:00", False), ("2027-12-01T12:00:00", True), ("2028-01-15T12:00:00", True),
+                   ("2028-01-16T12:00:00", False), ("2027-12-20T12:00:00", True)):
+        ny_day(a, day)
+        (expect(b, f"{day[:10]}: кнопки 🎄 нет").to_be_visible() if n else expect(b, f"{day[:10]}: кнопка 🎄 лишняя").to_be_hidden())
+    a.click("#tabNy")
+    expect(p.locator(".nyhero h1"), "Не тот год").to_contain_text("2028")
+
+    def put(key, text):
+        p.locator(f'[data-nyadd="{key}"] input').fill(text)
+        p.keyboard.press("Enter")
+
+    def ny(kind, name):
+        return next((r for r in a.db("k_ny") if r["kind"] == kind and r["name"] == name), None)
+
+    a.step("подарок: идея → куплено → упаковано")
+    put("who", "Мама")
+    a.eq(lambda: bool(ny("person", "Мама")), True, "Человек не записался")
+    put("g" + ny("person", "Мама")["id"], "Плед")
+    a.click(".nyst")
+    a.click(".nyst")
+    a.eq(lambda: ny("person", "Мама")["list"], [dict(n="Плед", s=2)], "Подарок записался не так")
+
+    a.step("меню: продукты через запятую, повтор — один раз")
+    a.click('[data-ny="sec"][data-s="m"]')
+    put("dsalad", "Оливье")
+    a.eq(lambda: bool(ny("dish", "Оливье")), True, "Блюдо не записалось")
+    put("i" + ny("dish", "Оливье")["id"], "Яйца, Консервы (горошек, кукуруза), Рис, яйца")
+    put("dsnack", "Крабовый")
+    a.eq(lambda: bool(ny("dish", "Крабовый")), True, "Второе блюдо не записалось")
+    put("i" + ny("dish", "Крабовый")["id"], "яйца, Крабовые палочки")
+    a.eq(lambda: ny("dish", "Оливье")["list"], ["Яйца", "Консервы (горошек, кукуруза)", "Рис"], "Продукты разобраны не так")
+
+    a.step("продукты: без повторов, «дома» не уходит в «Купить»")
+    a.click('[data-ny="sec"][data-s="p"]')
+    expect(p.locator(".nyprod"), "Продуктов не столько").to_have_count(4)
+    a.click(p.locator(".nyprod", has_text="Рис"))
+    a.click('[data-ny="send"]')
+    a.eq(lambda: [r["need"] for r in a.db("k_items") if r["id"] in ("i1", "i2", "i3")], [True, True, False], "В «Купить» ушло не то")
+    a.eq(lambda: a.db("k_items", "Консервы (горошек, кукуруза)")["qty"], 2, "Товар Заначки: не хватает двух до нормы")
+    a.eq(lambda: (a.db("k_items", "Крабовые палочки") or {}).get("one_off"), True, "Нового товара нет или он не разовый")
+    a.eq(lambda: len(a.db("k_items")), 4, "В базе лишние товары")
+    expect(p.locator('[data-ny="send"]'), "Отправить можно второй раз").to_be_disabled()
+
+    a.step("«Вернуть» отменяет отправку целиком")
+    a.click(p.locator(".toast .tact"))
+    a.eq(lambda: [(r["name"], r["need"]) for r in a.db("k_items")], [("Яйца", False), ("Консервы (горошек, кукуруза)", False), ("Рис", False)],
+         "После «Вернуть» список не прежний")
+    expect(p.locator('[data-ny="send"]'), "После «Вернуть» не отправить снова").to_have_text("В «Купить»: 3")
+
+    a.step("через год: люди и меню переносятся, подарки пустые, старый год цел")
+    ny_day(a, "2028-12-05T12:00:00")
+    a.click('[data-ny="copy"]')
+    new = lambda: sorted((r["kind"], r["name"], len(r["list"])) for r in a.db("k_ny") if r["year"] == 2029)
+    a.eq(new, [("dish", "Крабовый", 2), ("dish", "Оливье", 3), ("person", "Мама", 0)], "Перенеслось не то")
+    a.eq(lambda: next(r for r in a.db("k_ny") if r["year"] == 2028 and r["name"] == "Мама")["list"], [dict(n="Плед", s=2)], "Прошлый год испортился")
+    a.click('[aria-label="Прошлый год"]')
+    expect(p.locator(".nyhero h1"), "Прошлый год не открылся").to_contain_text("2028")
+
+    a.step("уход со странички убирает новогодние цвета")
+    a.tab("buy")
+    a.eq(lambda: p.evaluate("[document.body.classList.contains('ny-on'),document.querySelectorAll('.nysnow').length]"), [False, 0], "Оформление осталось")
+
+
+def c13(a):
+    p = a.p
+    a.step("телефон 375: ничего не вылезает, шапка в одну строку")
+    a.seed([item("i1", "Яйца")])
+    p.evaluate("""()=>{__db.k_ny.push(
+      {id:'p1',year:2028,kind:'person',name:'Бабушка с очень длинным именем Александра',emoji:'👵',section:'',ord:1,list:[{n:'Оченьдлинноеназваниеподаркабезпробеловвообще',s:2}]},
+      {id:'d1',year:2028,kind:'dish',name:'Салат «Селёдка под шубой» праздничный',emoji:'',section:'salad',ord:2,list:['Яйца','Консервы (горошек, кукуруза)']})}""")
+    ny_day(a, "2027-12-20T12:00:00")
+    a.click("#tabNy")
+    for s in "gmp":
+        a.click(f'[data-ny="sec"][data-s="{s}"]')
+        if s == "m":
+            a.click('[data-ny="open"]')
+        a.eq(p.evaluate("document.documentElement.scrollWidth<=innerWidth"), True, f"Раздел {s}: страница шире экрана")
+        a.eq(p.evaluate("[...document.querySelectorAll('.nysec button,.nytabs button,header button')].filter(b=>b.offsetParent&&(b.getBoundingClientRect().right>innerWidth+.5||b.getBoundingClientRect().left<-.5)).length"), 0,
+             f"Раздел {s}: кнопки за краем")
+    for w in (360, 375, 1140, 1280, 1440, 1920):
+        p.set_viewport_size(dict(width=w, height=800))
+        a.eq(lambda: p.evaluate("[document.querySelector('header').offsetHeight<75,document.querySelector('.tabs').scrollWidth<=document.querySelector('.tabs').clientWidth,document.documentElement.scrollWidth<=innerWidth]"),
+             [True, True, True], f"Ширина {w}: шапка в две строки или не помещается")
+    p.set_viewport_size(dict(width=375, height=720))
+
+    a.step("нет таблицы k_ny — Корзинка работает, 🎄 нет")
+    p.evaluate("delete __db.k_ny")
+    a.tab("buy")
+    a.reload()
+    a.tab("cat")
+    expect(a.row("Яйца"), "Справочник не открылся").to_have_count(1)
+
+
 CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),
           ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667),
           ("Заначка: норма − есть", c7, 1280, 800), ("Пройтись по дому", c8, 1280, 800), ("Загрузка файла без дублей", c9, 1280, 800),
-          ("Нет связи и очередь записи", c10, 1280, 800), ("Поиск и «Вернуть»", c11, 375, 667)]
+          ("Нет связи и очередь записи", c10, 1280, 800), ("Поиск и «Вернуть»", c11, 375, 667),
+          ("Новый год: подарки, меню, продукты", c12, 1280, 800), ("Новый год на телефоне", c13, 375, 720)]
 
 
 # ---------------- запуск ----------------

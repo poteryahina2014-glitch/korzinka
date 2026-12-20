@@ -7,12 +7,13 @@ const ls={get(k,d){try{const v=localStorage.getItem("korzinka:"+k);return v==nul
 
 const sb=supabase.createClient(CONFIG.url,CONFIG.key);
 const COLS=["groups","items","stores"];
-const TBL={groups:"k_groups",stores:"k_stores",items:"k_items"};
+const TBL={groups:"k_groups",stores:"k_stores",items:"k_items",ny:"k_ny"};   // ny — новогодняя страничка (ny.js), не в COLS: нет таблицы — остальное работает
 // columns each table accepts; the app keeps camelCase names, the base uses snake_case
 const FIELDS={
   groups:["name","emoji","order"],
   stores:["name","emoji","url","searchUrl","order"],
   items:["name","note","groupId","storeId","emoji","image","price","need","inCart","oneOff","history","norm","checkEvery","stock","checkedAt","qty"],
+  ny:["year","kind","name","emoji","section","list","order"],
 };
 // qty = how many units to buy; the column comes from 002_qty.sql — until it is run, the app just doesn't send it
 let noQty=false;
@@ -38,7 +39,7 @@ function toRow(col,o){
   return r;
 }
 
-let S={groups:{},items:{},stores:{}};
+let S={groups:{},items:{},stores:{},ny:{}};let nyOk=false;
 const mode="remote";
 let user=null;
 let loaded={groups:false,items:false,stores:false};
@@ -93,12 +94,15 @@ async function load(){
   COLS.forEach((c,i)=>{const o={};rs[i].data.forEach(r=>o[r.id]=fromRow(r));S[c]=o;loaded[c]=true});
   if(first)settle();
   render();
+  const n=await sb.from(TBL.ny).select("*");
+  if(n.error){if(!nyOk&&tab==="ny"){tab="buy";render()}return}
+  nyOk=true;Object.keys(S.ny).forEach(k=>delete S.ny[k]);n.data.forEach(r=>S.ny[r.id]=fromRow(r));render();
 }
 let channel=null;
 function listen(){
   if(channel)return;
   channel=sb.channel("korzinka");
-  COLS.forEach(c=>channel.on("postgres_changes",{event:"*",schema:"public",table:TBL[c]},p=>{
+  [...COLS,...(nyOk?["ny"]:[])].forEach(c=>channel.on("postgres_changes",{event:"*",schema:"public",table:TBL[c]},p=>{
     if(p.eventType==="DELETE")delete S[c][p.old.id];else S[c][p.new.id]=fromRow(p.new);
     render();
   }));
@@ -127,9 +131,9 @@ function renderLogin(msg="",err=false){
 }
 sb.auth.onAuthStateChange((ev,session)=>{
   const was=user&&user.id;user=session?session.user:null;
-  if(!user){loaded={groups:false,items:false,stores:false};renderLogin();return}
+  if(!user){tab=tab==="ny"?"buy":tab;NY.show(false);Object.keys(S.ny).forEach(k=>delete S.ny[k]);nyOk=false;loaded={groups:false,items:false,stores:false};renderLogin();return}
   $("#top").hidden=false;
-  if(was!==user.id)setTimeout(()=>{load();listen()},0);
+  if(was!==user.id)setTimeout(()=>load().finally(listen),0);
 });
 
 /* ---------- settings: notifications, import, sign out ---------- */
@@ -148,10 +152,12 @@ async function settingsModal(){
         :`<button class="btn pri" id="pOn" style="align-self:flex-start">Включить уведомления</button>`}
     </div>
     <div class="fld"><label for="kTime">Во сколько напоминать</label><input id="kTime" type="time" value="${t}" style="max-width:140px"></div>
+    ${nyOk?`<div class="fld"><label>Раз в год</label><button class="btn" id="nyOpen" style="align-self:flex-start">🎄 Новый год</button></div>`:""}
     <div class="fld"><label>Перенос данных</label><button class="btn" id="imp" style="align-self:flex-start">Загрузить товары из файла</button>
 </div>
     <div class="mact"><button class="btn danger left" id="out">Выйти из аккаунта</button><button class="btn pri" data-close>Готово</button></div>`,m=>{
     const q=s=>m.querySelector(s);
+    if(q("#nyOpen"))q("#nyOpen").onclick=()=>{closeModal();$("#tabNy").click()};
     if(q("#pOn"))q("#pOn").onclick=pushOn;
     if(q("#pOff"))q("#pOff").onclick=pushOff;
     if(q("#pTest"))q("#pTest").onclick=pushTest;
@@ -345,7 +351,8 @@ function render(){
   $("#tabBuy").setAttribute("aria-pressed",!au&&tab==="buy");
   $("#tabCat").setAttribute("aria-pressed",!au&&tab==="cat");
   $("#tabStock").setAttribute("aria-pressed",!au&&tab==="stock");
-  document.querySelector(".viewsw").style.visibility=(tab==="stock"||au)?"hidden":"";
+  document.querySelector(".viewsw").style.visibility=(tab==="stock"||tab==="ny"||au)?"hidden":"";
+  const ny=!au&&tab==="ny";NY.show(ny);$("#tabNy").setAttribute("aria-pressed",ny);$("#tabNy").hidden=!nyOk||!(ny||NY.season());
   const od=overdue().length;$("#cntStock").hidden=false;$("#cntStock").style.visibility=od?"":"hidden";$("#cntStock").textContent=od;
   $("#vList").setAttribute("aria-pressed",view==="list");
   $("#vTiles").setAttribute("aria-pressed",view==="tiles");
@@ -363,9 +370,9 @@ function render(){
   $("#btnFinish").hidden=!phone();$("#btnFinish").disabled=!needAll.some(i=>i.inCart&&inFilter(i));
   // don't wipe a stock count the user is typing when a live update arrives
   if(document.activeElement&&document.activeElement.classList.contains("stock-in"))return;
-  const typed=["quickName","saItem","saNorm","saEvery"].map(k=>document.getElementById(k)).filter(Boolean)
+  const typed=["quickName","saItem","saNorm","saEvery",...[...main.querySelectorAll("[id^=ny-]")].map(x=>x.id)].map(k=>document.getElementById(k)).filter(Boolean)
     .map(x=>({id:x.id,v:x.value,f:x===document.activeElement}));
-  main.innerHTML=(au?renderAudit():tab==="buy"?renderBuy():tab==="cat"?renderCat():renderStock());
+  main.innerHTML=(au?renderAudit():tab==="buy"?renderBuy():tab==="cat"?renderCat():tab==="ny"?NY.html():renderStock());
   typed.forEach(t=>{
     const x=document.getElementById(t.id);if(!x)return;
     if(x.tagName!=="SELECT"||[...x.options].some(o=>o.value===t.v))x.value=t.v;
@@ -684,6 +691,11 @@ main.addEventListener("submit",e=>{
     patch("items",id,{norm,checkEvery:every});return}
   if(e.target.id!=="quick")return;e.preventDefault();quickAdd();
 });
+// в список; у товара Заначки ниже нормы — сразу столько, сколько не хватает
+function markNeed(it){
+  const low=+it.norm>0&&it.stock!=null&&it.stock<+it.norm;
+  return patch("items",it.id,{need:true,inCart:false,qty:low?+it.norm-it.stock:null});
+}
 async function quickAdd(){
   if(!nameOk($("#quickName")))return;
   const name=$("#quickName").value.trim();
@@ -695,8 +707,7 @@ async function quickAdd(){
     if(!v)return;
     if(v==="mark"){
       if($("#quickName"))$("#quickName").value="";
-      const low=+same.norm>0&&same.stock!=null&&same.stock<+same.norm;
-      patch("items",same.id,{need:true,inCart:false,qty:low?+same.norm-same.stock:null});return toast("Добавлено в список");
+      markNeed(same);return toast("Добавлено в список");
     }
   }
   if($("#quickName"))$("#quickName").value="";
@@ -744,6 +755,7 @@ const HELP=[
   ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары — вернуть нельзя. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ищет по названию и заметке, слова — в любом порядке, понимает и английскую раскладку («vjkjrj» — «молоко»). Ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
   ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт; у товара Заначки «Есть» значит «запас полный»: запас станет равен норме. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
   ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. «Убрать купленное» прибавит купленное к запасу; если запас ещё не считали («?»), он так и останется несчитанным. «Проверять раз в, дней» — как часто напоминать пересчитать."],
+  ["🎄 Новый год","Кнопка 🎄 вверху видна с 1 декабря по 15 января, в остальное время — в ⚙. «Подарки»: впиши, кому, и под именем — подарки; отметка по нажатию меняется: Идея → Куплено → Упаковано. Нажми на имя или подарок, чтобы изменить или удалить. «Меню»: впиши блюдо и его продукты (можно сразу несколько через запятую). «Продукты» собираются из меню сами, без повторов: нажми на то, что есть дома, остальное кнопкой внизу уйдёт в «Купить». Чего нет в «Справочнике», добавится разово и после покупки пропадёт. Нажать на отправленное ещё раз — вернуть в «надо купить». Каждый год хранится отдельно: стрелки ‹ › у года; в новом году людей и меню можно взять из прошлого одной кнопкой, подарки будут пустые."],
   ["Несохранённое","Закрываешь окно с изменениями (Esc, ✎ у другого товара, на телефоне — нажатие мимо окна) — спрошу: сохранить, не сохранять или остаться. «Отмена» закрывает без вопроса. Если товар с таким же названием уже есть, предупрежу."],
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
   ["Уведомления","⚙ → уведомления на этом устройстве: раз в день, если пора пересчитать что-то в Заначке. Аккаунт тот же, что в «Задачах»."],
@@ -975,6 +987,7 @@ function toast(msg,ms,act){let el=$(".toast");if(!el){el=document.createElement(
   const sh=$("#share");el.style.bottom=sh&&!sh.hidden&&sh.offsetHeight?sh.offsetHeight+10+"px":"";
   clearTimeout(tt);tt=setTimeout(()=>el.remove(),ms||(/^Не удалось/.test(msg)?7000:2200))}
 
+NY.init({S,main,esc,render,put,patch,del,newId,nameKey,sameName,allItems,snapshot,markNeed,toast,shifted,guard,openPanel,closeModal,wireForm,wireEmoji,confirmDel});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.error(e));
 })();
 
