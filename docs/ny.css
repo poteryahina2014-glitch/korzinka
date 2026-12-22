@@ -55,7 +55,7 @@ body.ny-on{
 .nychips span{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:99px;padding-left:11px;font-size:13.5px;background:var(--surface)}
 .nychips button{border:0;background:none;color:var(--muted);padding:6px 10px 6px 7px}
 .nycard>.nyprod:first-child{border-top:0}
-.nyprod .nyt small{display:block}
+.nyprod .nyt small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} /* одна строка: подпись после отправки не сдвигает список */
 .nyck{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--accent);display:grid;place-items:center;font-style:normal;font-weight:700;font-size:14px;color:transparent}
 .nyprod.home .nyck,.nyprod.sent .nyck{background:var(--line);border-color:var(--line);color:#7fd0a0}
 .nyprod.home .nyt,.nyprod.sent .nyt{color:var(--muted)}

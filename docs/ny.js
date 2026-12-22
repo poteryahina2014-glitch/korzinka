@@ -73,7 +73,7 @@ function html(){
     h+=`<div class="nycard">`;
     pr.forEach(p=>{
       const same=A.allItems().find(x=>x.need&&A.nameKey(x.name)===p.key);
-      const note=p.mark==="home"?"дома":p.mark==="sent"?(same?"в списке «Купить»":"нет в списке «Купить»"):"";
+      const note=p.mark==="home"?"дома":p.mark==="sent"?(same?"в списке «Купить»":"уже не в списке"):"";
       h+=`<button class="nyrow nyprod ${p.mark}" data-ny="prod" data-key="${esc(p.key)}" aria-pressed="${!!p.mark}"><i class="nyck" aria-hidden="true">${p.mark==="sent"?"🛒":"✓"}</i><span class="nyt">${esc(p.name)}<small>${esc([note,p.dishes.join(", ")].filter(Boolean).join(" · "))}</small></span></button>`;
     });
     h+=`</div>`;
@@ -146,16 +146,17 @@ function click(e){
   else if(a==="gift")A.guard(()=>S.ny[id]&&editGift(id,k));
   else if(a==="dish")A.guard(()=>S.ny[id]&&editDish(id));
 }
+const focusOn=id=>{A.render();const x=document.getElementById(id);if(x)x.focus()};
 function submit(e){
   const key=e.target.dataset.nyadd;if(!key)return;e.preventDefault();
   const inp=e.target.querySelector("input"),v=inp.value.trim();if(!v)return;
   inp.value="";const rest=key.slice(1);
-  if(key==="who")add("person",v,{emoji:"🎁"});
+  if(key==="who"){focusOn("ny-g"+add("person",v,{emoji:"🎁"}))}
   else if(key[0]==="g")setList(rest,l=>l.push({n:v,s:0}));
   else if(key[0]==="d")open=add("dish",v,{section:rest});
   else if(key[0]==="i")setList(rest,l=>split(v).forEach(x=>{if(!l.some(y=>A.nameKey(y)===A.nameKey(x)))l.push(x)}));
-  // новое блюдо раскрыто — сразу к его продуктам
-  if(key[0]==="d"){A.render();const x=document.getElementById("ny-i"+open);if(x)x.focus()}
+  // новое блюдо раскрыто — сразу к его продуктам, новый человек — к его подаркам
+  if(key[0]==="d")focusOn("ny-i"+open);
 }
 
 /* снег: только на этой вкладке, за карточками; отключён при «меньше движения» */

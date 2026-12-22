@@ -585,7 +585,7 @@ def c8(a):
     expect(p.locator(".abar"), "Итог проверки").to_contain_text("Не хватает: 3")
     a.step("сохранить")
     a.click(save)
-    expect(p.locator(".toast"), "Сообщение после проверки").to_have_text("Не хватает: 3, добавлено в список: 2, убрано из списка: 3")
+    expect(p.locator(".toast"), "Сообщение после проверки").to_have_text("Не хватает: 3, добавлено в список: 2, убрано из списка: 3Вернуть")
     a.eq(it("Молоко", "need", "qty"), (True, None), "«Нет» у ненужного → в список")
     a.eq(it("Рис", "need", "in_cart", "stock"), (False, False, 4), "«Есть» у купленного → запас 1+3")
     a.eq(it("Хлеб", "need"), (False,), "«Есть» у нужного → из списка")
@@ -603,6 +603,19 @@ def c8(a):
     w = a.ask("Сохранить отмеченное?")
     a.answer(w.get_by_role("button").filter(has_text="Не").first.inner_text())
     a.eq(it("Корм сухой", "need"), (True,), "Прерванная без сохранения проверка записала ответ")
+    a.step("«Вернуть» после проверки: список и запасы как до неё")
+    was = lambda: {r["name"]: [r[k] for k in ("need", "in_cart", "qty", "stock", "checked_at", "history")] for r in a.db("k_items")}
+    before = was()
+    a.click("[data-act=auditStart]")
+    a.click(p.locator("#modalRoot [data-pick]", has_text="Питомцы"))
+    a.click("#aGo")
+    ans("Корм сухой", True)
+    ans("Мука", True)
+    ans("Соль", False)
+    a.click(save)
+    a.eq(it("Соль", "need", "stock"), (True, 0), "Проверка не записалась")
+    a.click(p.locator(".toast .tact"))
+    a.eq(was, before, "После «Вернуть» не как до проверки")
 
 
 def c9(a):
@@ -752,6 +765,7 @@ def c12(a):
     a.step("подарок: идея → куплено → упаковано")
     put("who", "Мама")
     a.eq(lambda: bool(ny("person", "Мама")), True, "Человек не записался")
+    expect(p.locator(f'[data-nyadd="g{ny("person", "Мама")["id"]}"] input'), "После нового человека курсор не в его «Подарок»").to_be_focused()
     put("g" + ny("person", "Мама")["id"], "Плед")
     a.click(".nyst")
     a.click(".nyst")
@@ -815,6 +829,7 @@ def c12(a):
     a.click(a.row("Крабовые палочки").locator("[data-d='-1']"))
     a.count(0)
     a.click("#tabNy")
+    expect(p.locator(".nyprod", has_text="Рис"), "Подпись «дома»").to_contain_text("дома")
     a.click('[data-ny="send"]')
     expect(p.locator(".toast"), "Неверное число добавленного").to_contain_text("добавлено: 3")
     a.click(p.locator(".toast .tact"))
@@ -842,13 +857,14 @@ def c13(a):
     a.seed([item("i1", "Яйца")])
     p.evaluate("""()=>{__db.k_ny.push(
       {id:'p1',year:2028,kind:'person',name:'Бабушка с очень длинным именем Александра',emoji:'👵',section:'',ord:1,list:[{n:'Оченьдлинноеназваниеподаркабезпробеловвообще',s:2}]},
-      {id:'d1',year:2028,kind:'dish',name:'Салат «Селёдка под шубой» праздничный',emoji:'',section:'salad',ord:2,list:['Яйца','Консервы (горошек, кукуруза)']})}""")
+      {id:'d1',year:2028,kind:'dish',name:'Салат «Селёдка под шубой» праздничный',emoji:'',section:'salad',ord:2,list:['Яйца','Консервы (горошек, кукуруза)']},
+      {id:'d2',year:2028,kind:'dish',name:'Оливье по бабушкиному',emoji:'',section:'salad',ord:3,list:['Яйца']})}""")
     ny_day(a, "2027-12-20T12:00:00")
     a.click("#tabNy")
     for s in "gmp":
         a.click(f'[data-ny="sec"][data-s="{s}"]')
         if s == "m":
-            a.click('[data-ny="open"]')
+            a.click(p.locator('[data-ny="open"]').first)
         a.eq(p.evaluate("document.documentElement.scrollWidth<=innerWidth"), True, f"Раздел {s}: страница шире экрана")
         a.eq(p.evaluate("[...document.querySelectorAll('.nysec button,.nytabs button,header button')].filter(b=>b.offsetParent&&(b.getBoundingClientRect().right>innerWidth+.5||b.getBoundingClientRect().left<-.5)).length"), 0,
              f"Раздел {s}: кнопки за краем")
@@ -868,7 +884,9 @@ def c13(a):
     over = "(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),t=r('.toast'),b=r('%s');return t.bottom<=b.top||t.top>=b.bottom})()"
     p.set_viewport_size(dict(width=375, height=420))
     a.click('[data-ny="sec"][data-s="p"]')
+    tall = p.evaluate("document.querySelector('.nyprod').offsetHeight")
     a.click('[data-ny="send"]')
+    a.eq(p.evaluate("document.querySelector('.nyprod').offsetHeight"), tall, "После отправки строка подросла")
     a.eq(p.evaluate(over % ".nygo .btn"), True, "Сообщение закрыло кнопку «В «Купить»»")
     a.click('[data-ny="sec"][data-s="m"]')
     a.click(p.locator(".nychips button").first)
