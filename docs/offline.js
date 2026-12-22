@@ -1,4 +1,4 @@
-// Работа без интернета (22.12.2026). ОБЩИЙ файл приложений (Задачи, Корзинка): правишь — положи одинаковый во все.
+// Работа без интернета (22.12.2026). ОБЩИЙ файл приложений (Задачи, Корзинка, Где что лежит, Питомцы): правишь — положи одинаковый во все.
 // Общий механизм — здесь, особенности приложения — в cfg (offline-<приложение>.js). Грузится перед app.js.
 //
 // Как устроено. app.js работает с базой через обёртку OFF.client(...) — те же from()/rpc()/auth.
@@ -12,8 +12,9 @@
 //
 // cfg. Нужно всем: store (своё у каждого приложения — адрес сайта общий), url, key, uid(), say(текст), reload(),
 //   tables (на что накладывается очередь), queue {таблица: [insert, update, delete]}, byId (правки построчно, со сравнением),
-//   defaults {таблица: {…}} — значения базы для новой строки, touch(таблица, было, стало) — триггеры, drop(t, таблица, ids) — удаление.
+//   defaults {таблица: {…}} — значения базы для новой строки, touch(таблица, было, стало, t, op) — триггеры (t — все таблицы: триггер может менять и другие), drop(t, таблица, ids) — удаление.
 //   По желанию: links — столбцы-ссылки на другие строки (ждать, пока та строка не отправлена);
+//   also(op) — номера строк, которые появятся от этой операции в других таблицах: отметка на них ждёт, пока операция не принята;
 //   merge {таблица: {столбец: (base, моё, чужое) => общее}} — списки внутри строки, чтобы при споре не терялось добавленное.
 //   Только если есть отметки функциями базы: marks {функция: имя}, mark(fn, args, t) — поля операции (task — строка),
 //   call(op) — [функция, аргументы] с номером операции, rpc(t, op, logId) — посчитать на месте, wake(set, calls) — «разбудить следующие».
@@ -127,12 +128,12 @@ const OFF = (() => {
     if (op.kind === 'insert') {
       const keys = rows[0] ? Object.keys(rows[0]) : [];
       for (const r of op.rows) if (!rows.some(x => x.id === r.id))
-        rows.push(cfg.touch(op.table, null, { ...Object.fromEntries(keys.map(k => [k, null])), ...cfg.defaults[op.table], created_at: new Date(op.at).toISOString(), ...copy(r) }));
+        rows.push(cfg.touch(op.table, null, { ...Object.fromEntries(keys.map(k => [k, null])), ...cfg.defaults[op.table], created_at: new Date(op.at).toISOString(), ...copy(r) }, t, op));
     } else if (op.kind === 'update') {
       if (!op.rows) { match(rows, op.calls).forEach(r => Object.assign(r, copy(op.set))); return; }
       for (const { id } of op.rows) {
         const i = rows.findIndex(x => x.id === id);
-        if (i >= 0) rows[i] = cfg.touch(op.table, rows[i], { ...rows[i], ...copy(op.set) });
+        if (i >= 0) rows[i] = cfg.touch(op.table, rows[i], { ...rows[i], ...copy(op.set) }, t, op);
       }
     } else if (op.kind === 'delete') cfg.drop(t, op.table, op.rows.map(r => r.id));
   }
@@ -183,7 +184,7 @@ const OFF = (() => {
   let chain = Promise.resolve();
   const lock = fn => (navigator.locks ? navigator.locks.request(cfg.store, fn) : (chain = chain.then(fn, fn)));
   const refs = r => (cfg.links || []).map(k => r && r[k]).filter(Boolean);
-  const touches = o => (o.kind === 'rpc' ? [o.task] : [...(o.rows || []).flatMap(r => [r.id, ...refs(r)]), ...refs(o.set)]);
+  const touches = o => [...(o.kind === 'rpc' ? [o.task] : [...(o.rows || []).flatMap(r => [r.id, ...refs(r)]), ...refs(o.set)]), ...(cfg.also ? cfg.also(o) : [])];
   const isNow = o => live && fresh.has(o.id) && !tried.has(o.id) && Date.now() - o.at < NOW_MS;
   const flush = () => lock(async () => {
     let sent = 0;
@@ -239,7 +240,11 @@ const OFF = (() => {
     const newer = r => Date.parse(r.updated_at || r.created_at || 0) > o.at;
     if (o.kind === 'delete') { // правили позже, чем удалили здесь, — строка остаётся
       const ids = [...cur.values()].filter(r => !newer(r)).map(r => r.id);
-      return ids.length ? run(o.table, [['delete', []], ['in', ['id', ids]]], WRITE_MS) : { data: null, error: null };
+      for (let i = 0; i < ids.length; i += 100) { // частями: номера едут в адресе запроса
+        const d = await run(o.table, [['delete', []], ['in', ['id', ids.slice(i, i + 100)]]], WRITE_MS);
+        if (d.error) return d;
+      }
+      return { data: null, error: null };
     }
     for (const row of o.rows) {
       const c = cur.get(row.id), upd = {};
