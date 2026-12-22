@@ -767,6 +767,31 @@ def c12(a):
     put("i" + ny("dish", "Крабовый")["id"], "яйца, Крабовые палочки")
     a.eq(lambda: ny("dish", "Оливье")["list"], ["Яйца", "Консервы (горошек, кукуруза)", "Рис"], "Продукты разобраны не так")
 
+    a.step("запятая между цифрами — часть названия; «Вернуть» не стирает вписанное после удаления")
+    did = ny("dish", "Крабовый")["id"]
+    put("i" + did, "молоко 2,5%,сок")
+    a.eq(lambda: ny("dish", "Крабовый")["list"], ["яйца", "Крабовые палочки", "молоко 2,5%", "сок"], "«2,5%» разорвано")
+    a.click('[aria-label="Убрать: сок"]')
+    a.click('[aria-label="Убрать: молоко 2,5%"]')
+    put("i" + did, "соль")
+    a.click(p.locator(".toast .tact"))
+    a.eq(lambda: ny("dish", "Крабовый")["list"], ["яйца", "Крабовые палочки", "молоко 2,5%", "соль"], "После «Вернуть» список не тот")
+    a.click('[aria-label="Убрать: молоко 2,5%"]')
+    a.click('[aria-label="Убрать: соль"]')
+
+    a.step("недописанное переживает уход на другую вкладку")
+    p.locator(f'[data-nyadd="i{did}"] input').fill("недописан")
+    a.tab("buy")
+    p.locator("#quickName").fill("свеч")
+    a.click("#tabNy")
+    expect(p.locator(f'[data-nyadd="i{did}"] input'), "Недописанный продукт пропал").to_have_value("недописан")
+    p.locator(f'[data-nyadd="i{did}"] input').fill("")
+    a.tab("buy")
+    expect(p.locator("#quickName"), "Недописанное «разово» пропало").to_have_value("свеч")
+    p.locator("#quickName").fill("")
+    a.click("#tabNy")
+    expect(p.locator(f'[data-nyadd="i{did}"] input'), "Стёртое вернулось").to_have_value("")
+
     a.step("продукты: без повторов, «дома» не уходит в «Купить»")
     a.click('[data-ny="sec"][data-s="p"]')
     expect(p.locator(".nyprod"), "Продуктов не столько").to_have_count(4)
@@ -778,7 +803,20 @@ def c12(a):
     a.eq(lambda: len(a.db("k_items")), 4, "В базе лишние товары")
     expect(p.locator('[data-ny="send"]'), "Отправить можно второй раз").to_be_disabled()
 
-    a.step("«Вернуть» отменяет отправку целиком")
+    a.step("повторно отправленное, что уже в списке, — не «добавлено»; «Вернуть» отменяет отправку целиком")
+    a.click(p.locator(".nyprod", has_text="Яйца"))
+    a.click('[data-ny="send"]')
+    expect(p.locator(".toast"), "Ничего не добавилось, а сообщение говорит другое").to_contain_text("Уже в списке")
+    p.evaluate("()=>{for(const n of ['Яйца','Консервы (горошек, кукуруза)','Крабовые палочки'])[...document.querySelectorAll('.nyprod')].find(b=>b.querySelector('.nyt').firstChild.data===n).click()}")
+    a.tab("cat")
+    for n in ("Яйца", "Консервы (горошек, кукуруза)"):
+        a.click(a.row(n).locator(".tog"))
+    a.tab("buy")
+    a.click(a.row("Крабовые палочки").locator("[data-d='-1']"))
+    a.count(0)
+    a.click("#tabNy")
+    a.click('[data-ny="send"]')
+    expect(p.locator(".toast"), "Неверное число добавленного").to_contain_text("добавлено: 3")
     a.click(p.locator(".toast .tact"))
     a.eq(lambda: [(r["name"], r["need"]) for r in a.db("k_items")], [("Яйца", False), ("Консервы (горошек, кукуруза)", False), ("Рис", False)],
          "После «Вернуть» список не прежний")
@@ -818,6 +856,24 @@ def c13(a):
         p.set_viewport_size(dict(width=w, height=800))
         a.eq(lambda: p.evaluate("[document.querySelector('header').offsetHeight<75,document.querySelector('.tabs').scrollWidth<=document.querySelector('.tabs').clientWidth,document.documentElement.scrollWidth<=innerWidth]"),
              [True, True, True], f"Ширина {w}: шапка в две строки или не помещается")
+    a.step("название на картинке — в одну строку, и со стрелками годов")
+    p.evaluate("__db.k_ny.push({id:'p0',year:2027,kind:'person',name:'Папа',emoji:'',section:'',ord:1,list:[]})")
+    a.reload()
+    for w in (360, 375):
+        p.set_viewport_size(dict(width=w, height=720))
+        a.eq(lambda: p.evaluate("(()=>{const h=document.querySelector('.nyhero').getBoundingClientRect(),q=s=>document.querySelector(s).getBoundingClientRect(),t=q('.nyhero h1'),d=q('.nyhero>span');return [document.querySelectorAll('.nyyr').length,t.height<40,t.right<=h.right-10,d.right<=h.right-10,d.top>=h.top]})()"),
+             [2, True, True, True, True], f"Ширина {w}: название на картинке не помещается")
+
+    a.step("сообщение не ложится на нижнюю кнопку: ни на 🎄, ни после смены вкладки")
+    over = "(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),t=r('.toast'),b=r('%s');return t.bottom<=b.top||t.top>=b.bottom})()"
+    p.set_viewport_size(dict(width=375, height=420))
+    a.click('[data-ny="sec"][data-s="p"]')
+    a.click('[data-ny="send"]')
+    a.eq(p.evaluate(over % ".nygo .btn"), True, "Сообщение закрыло кнопку «В «Купить»»")
+    a.click('[data-ny="sec"][data-s="m"]')
+    a.click(p.locator(".nychips button").first)
+    a.tab("buy")
+    a.eq(p.evaluate(over % "#share"), True, "После смены вкладки сообщение легло на нижнюю полосу")
     p.set_viewport_size(dict(width=375, height=720))
 
     a.step("нет таблицы k_ny — Корзинка работает, 🎄 нет")

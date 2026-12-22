@@ -402,6 +402,7 @@ function picHtml(it){
 }
 const editSvg=`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`;
 
+const drafts=new Map();
 function render(){
   const au=!!(audit&&audit.on);
   $("#tabBuy").setAttribute("aria-pressed",!au&&tab==="buy");
@@ -428,12 +429,15 @@ function render(){
   if(document.activeElement&&document.activeElement.classList.contains("stock-in"))return;
   const typed=["quickName","saItem","saNorm","saEvery",...[...main.querySelectorAll("[id^=ny-]")].map(x=>x.id)].map(k=>document.getElementById(k)).filter(Boolean)
     .map(x=>({id:x.id,v:x.value,f:x===document.activeElement}));
+  // недописанное ждёт, пока поле снова появится: ушла на другую вкладку, свернула блюдо
+  typed.forEach(t=>{if(/^(quickName$|ny-)/.test(t.id))t.v?drafts.set(t.id,t.v):drafts.delete(t.id)});
   main.innerHTML=(au?renderAudit():tab==="buy"?renderBuy():tab==="cat"?renderCat():tab==="ny"?NY.html():renderStock());
   typed.forEach(t=>{
     const x=document.getElementById(t.id);if(!x)return;
     if(x.tagName!=="SELECT"||[...x.options].some(o=>o.value===t.v))x.value=t.v;
     if(t.f)x.focus();
   });
+  drafts.forEach((v,id)=>{const x=document.getElementById(id);if(x&&!x.value)x.value=v});
   if(au)auditArrow();
   chipPlace();
 }
@@ -812,7 +816,7 @@ const HELP=[
   ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары — вернуть нельзя. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ищет по названию и заметке, слова — в любом порядке, понимает и английскую раскладку («vjkjrj» — «молоко»). Ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
   ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт; у товара Заначки «Есть» значит «запас полный»: запас станет равен норме. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
   ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. «Убрать купленное» прибавит купленное к запасу; если запас ещё не считали («?»), он так и останется несчитанным. «Проверять раз в, дней» — как часто напоминать пересчитать."],
-  ["🎄 Новый год","Кнопка 🎄 вверху видна с 1 декабря по 15 января, в остальное время — в ⚙. «Подарки»: впиши, кому, и под именем — подарки; отметка по нажатию меняется: Идея → Куплено → Упаковано. Нажми на имя или подарок, чтобы изменить или удалить. «Меню»: впиши блюдо и его продукты (можно сразу несколько через запятую). «Продукты» собираются из меню сами, без повторов: нажми на то, что есть дома, остальное кнопкой внизу уйдёт в «Купить». Чего нет в «Справочнике», добавится разово и после покупки пропадёт. Нажать на отправленное ещё раз — вернуть в «надо купить». Каждый год хранится отдельно: стрелки ‹ › у года; в новом году людей и меню можно взять из прошлого одной кнопкой, подарки будут пустые."],
+  ["🎄 Новый год","Кнопка 🎄 вверху видна с 1 декабря по 15 января, в остальное время — в ⚙. «Подарки»: впиши, кому, и под именем — подарки; отметка по нажатию меняется: Идея → Куплено → Упаковано. Нажми на имя или подарок, чтобы изменить или удалить. «Меню»: впиши блюдо и его продукты (можно сразу несколько через запятую). «Продукты» собираются из меню сами, без повторов: нажми на то, что есть дома, остальное кнопкой внизу уйдёт в «Купить». Чего нет в «Справочнике», добавится разово и после покупки пропадёт. Нажать на отправленное ещё раз — вернуть в «надо купить». Удалила блюдо — то, что уже ушло в «Купить», там останется. Каждый год хранится отдельно: стрелки ‹ › у года; в новом году людей и меню можно взять из прошлого одной кнопкой, подарки будут пустые."],
   ["Несохранённое","Закрываешь окно с изменениями (Esc, ✎ у другого товара, на телефоне — нажатие мимо окна) — спрошу: сохранить, не сохранять или остаться. «Отмена» закрывает без вопроса. Если товар с таким же названием уже есть, предупрежу."],
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
   ["Уведомления","⚙ → уведомления на этом устройстве: раз в день, если пора пересчитать что-то в Заначке. Аккаунт тот же, что в «Задачах»."],
@@ -1037,7 +1041,12 @@ function shrink(file){
 }
 
 // пометка «Нет связи» (offline.js) стоит над нижней полосой, какой бы высоты та ни была; ничего не сдвигает
-function chipPlace(){const sh=$("#share"),ab=$(".abar")||$(".nygo"),h=sh.hidden?(ab&&ab.offsetHeight?ab.offsetHeight+12:0):sh.offsetHeight;document.body.style.setProperty("--chip",h+"px")}
+function chipPlace(){const sh=$("#share"),ab=$(".abar")||$(".nygo"),h=sh.hidden?(ab&&ab.offsetHeight?ab.offsetHeight+12:0):sh.offsetHeight;document.body.style.setProperty("--chip",h+"px");toastPlace()}
+// сообщение — над тем, что внизу сейчас: сменилась вкладка — переставить. Кнопка 🎄/проверки поднялась со дна (конец списка) — под ней место есть
+function toastPlace(){const el=$(".toast");if(!el)return;const sh=$("#share"),ab=$(".abar")||$(".nygo"),r=ab&&ab.getBoundingClientRect(),chip=$("#net-chip");
+  let h=!sh.hidden?sh.offsetHeight:r&&r.height&&innerHeight-r.bottom<72?Math.max(0,innerHeight-r.top):0;
+  if(chip)h=Math.max(h,parseFloat(document.body.style.getPropertyValue("--chip"))||0)+32;
+  el.style.bottom=h?h+10+"px":""}
 addEventListener("resize",chipPlace);
 let tt=null;
 // act — кнопка в сообщении ({label, fn}), например «Вернуть». Сообщение нажатий не ловит (кроме своей кнопки):
@@ -1045,7 +1054,7 @@ let tt=null;
 function toast(msg,ms,act){let el=$(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}
   el.textContent=msg;
   if(act){const b=document.createElement("button");b.type="button";b.className="tact";b.textContent=act.label;b.onclick=()=>{clearTimeout(tt);el.remove();act.fn()};el.append(b)}
-  const sh=$("#share");const chip=$("#net-chip")?32:0;el.style.bottom=sh&&!sh.hidden&&sh.offsetHeight?sh.offsetHeight+10+chip+"px":chip?"calc(var(--chip,0px) + 42px)":"";
+  toastPlace();
   clearTimeout(tt);tt=setTimeout(()=>el.remove(),ms||(/^Не удалось/.test(msg)?7000:2200))}
 
 NY.init({S,main,esc,render,put,patch,del,newId,nameKey,sameName,allItems,snapshot,markNeed,toast,shifted,guard,openPanel,closeModal,wireForm,wireEmoji,confirmDel});

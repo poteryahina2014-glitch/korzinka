@@ -35,8 +35,8 @@ function mark(p,v){
   else if(v)add("prod",p.name,{section:v});
   else had.forEach(r=>A.del("ny",r.id));
 }
-// «яйца, майонез» — сразу несколько; запятая в скобках — часть названия («Консервы (горошек, кукуруза)»)
-const split=s=>s.split(/,(?![^(]*\))/).map(x=>x.trim()).filter(Boolean);
+// «яйца, майонез» — сразу несколько; запятая в скобках («Консервы (горошек, кукуруза)») и между цифрами («молоко 2,5%») — часть названия
+const split=s=>s.split(/,(?![^(]*\))(?!(?<=\d,)\d)/).map(x=>x.trim()).filter(Boolean);
 
 function addForm(key,ph,listId=""){
   return `<form class="nyadd" data-nyadd="${A.esc(key)}" autocomplete="off"><input id="ny-${A.esc(key)}" placeholder="${ph}" aria-label="${ph}"${listId?` list="${listId}"`:""}><button aria-label="Добавить">＋</button></form>`;
@@ -86,14 +86,14 @@ function html(){
 // в «Купить»: товар из справочника отмечается, нового нет — добавляется разовым (после покупки пропадёт)
 function send(){
   const buy=toBuy();if(!buy.length)return;
-  const back=[];
+  const back=[];let n=0; // n — сколько списку прибавилось: то, что уже там, не считаем
   buy.forEach(p=>{
     const it=A.sameName(p.name);
-    if(it){if(!it.need){back.push(A.snapshot([it.id]));A.markNeed(it)}}
-    else{const id=A.newId();A.put("items",id,{name:p.name,groupId:"",storeId:"",emoji:"🎄",need:true,inCart:false,oneOff:true});back.push(()=>S.items[id]&&A.del("items",id))}
+    if(it){if(!it.need){n++;back.push(A.snapshot([it.id]));A.markNeed(it)}}
+    else{n++;const id=A.newId();A.put("items",id,{name:p.name,groupId:"",storeId:"",emoji:"🎄",need:true,inCart:false,oneOff:true});back.push(()=>S.items[id]&&A.del("items",id))}
     mark(p,"sent");
   });
-  A.toast(`В «Купить» добавлено: ${buy.length}`,6000,{label:"Вернуть",fn:()=>{back.forEach(f=>f());buy.forEach(p=>mark(p,""))}});
+  A.toast(n?`В «Купить» добавлено: ${n}`:"Уже в списке «Купить»",6000,{label:"Вернуть",fn:()=>{back.forEach(f=>f());buy.forEach(p=>mark(p,""))}});
 }
 function copyFrom(y){
   if(rows("person").length||rows("dish").length)return;
@@ -137,7 +137,9 @@ function click(e){
   else if(a==="copy")copyFrom(+t.dataset.y);
   else if(a==="st")setList(id,l=>{if(l[k])l[k]={...l[k],s:((+l[k].s||0)+1)%3}});
   else if(a==="open"){open=open===id?null:id;A.render()}
-  else if(a==="ingdel"){const was=list(S.ny[id]);setList(id,l=>l.splice(k,1));A.toast("Убрано из блюда",5000,{label:"Вернуть",fn:()=>S.ny[id]&&A.patch("ny",id,{list:was})})}
+  else if(a==="ingdel"){const x=list(S.ny[id])[k];if(x==null)return;setList(id,l=>l.splice(k,1));
+    // возвращаем один продукт, а не весь прежний список: вписанное после удаления остаётся
+    A.toast(`Убрано: ${x}`,5000,{label:"Вернуть",fn:()=>setList(id,l=>{if(!l.some(y=>A.nameKey(y)===A.nameKey(x)))l.splice(k,0,x)})})}
   else if(a==="prod"){const p=products().find(x=>x.key===t.dataset.key);if(p)mark(p,p.mark?"":"home")}
   else if(a==="send"){if(e.detail)A.shifted();send()}
   else if(a==="person")A.guard(()=>S.ny[id]&&editPerson(id));

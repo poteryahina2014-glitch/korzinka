@@ -72,10 +72,13 @@ body.ny-on{
 }
 @media (max-width:599.98px){
   .ny{gap:10px}
-  .nyhero{height:180px;border-radius:16px;padding:12px 14px}
-  .nyhero h1{font-size:20px}
+  /* не помещается (узкий экран, стрелки ‹ ›) — «через N дн.» уходит под название, само название не рвётся */
+  .nyhero{height:180px;border-radius:16px;padding:12px 14px;flex-wrap:wrap;align-content:flex-end;gap:2px 12px}
+  .nyhero h1{font-size:20px;white-space:nowrap}
   header .nybtn{display:grid;place-items:center;width:30px;padding:6px 0}
 }
+
+@media (max-width:374.98px){.nyhero h1{font-size:18px;gap:6px}}
 
 /* с кнопкой 🎄 шапка остаётся в одну строку */
 @media (min-width:1100px) and (max-width:1399.98px){.hrow:has(#tabNy:not([hidden])) .brand{font-size:0;gap:0}}
