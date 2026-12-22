@@ -5,7 +5,8 @@ const main=$("#main");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls={get(k,d){try{const v=localStorage.getItem("korzinka:"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("korzinka:"+k,JSON.stringify(v))}catch(e){}}};
 
-const sb=supabase.createClient(CONFIG.url,CONFIG.key);
+// обёртка offline.js: без интернета отвечает из снимка на устройстве и копит правки
+const sb=OFF.client(o=>supabase.createClient(CONFIG.url,CONFIG.key,o),Object.assign(OFF_KORZ,{uid:()=>user?user.id:null,say:t=>toast(t,4000),reload:()=>load()}));
 const COLS=["groups","items","stores"];
 const TBL={groups:"k_groups",stores:"k_stores",items:"k_items",ny:"k_ny"};   // ny — новогодняя страничка (ny.js), не в COLS: нет таблицы — остальное работает
 // columns each table accepts; the app keeps camelCase names, the base uses snake_case
@@ -22,7 +23,7 @@ const UNMAP=Object.fromEntries(Object.entries(MAP).map(([a,b])=>[b,a]));
 function fromRow(r){
   const o={};
   for(const [k,v] of Object.entries(r)){
-    if(k==="id"||k==="user_id"||k==="created_at")continue;
+    if(k==="id"||k==="user_id"||k==="created_at"||k==="updated_at")continue;
     const kk=UNMAP[k]||k;
     o[kk]=kk==="checkedAt"?(v?Date.parse(v):null):kk==="price"?+v:(kk==="groupId"||kk==="storeId")?(v||""):v;
   }
@@ -53,58 +54,97 @@ let tab=["buy","cat","stock"].includes(ls.get("tab","buy"))?ls.get("tab","buy"):
 let collapsed=new Set(ls.get("collapsed",[]));
 let quickGroup=ls.get("quickGroup",null);
 
-/* ---------- storage: Supabase, the screen updates first, the base after ---------- */
-const queues={};
-function enqueue(path,fn){const p=(queues[path]||Promise.resolve()).then(fn,fn);queues[path]=p.catch(()=>{});return p}
-function fail(e){console.error(e);toast("Не удалось сохранить"+(e&&e.message?": "+e.message:" — проверьте интернет"));load()}
+/* ---------- storage: the screen first, then the queue on the device, then Supabase (порядок записей держит offline.js) ---------- */
+function fail(e){if(e&&e.offline)return toast(e.message,4000);console.error(e);toast("Не удалось сохранить"+(e&&e.message?": "+e.message:" — проверьте интернет"));load()}
 const newId=()=>crypto.randomUUID();
 const done=r=>{if(r.error)throw r.error};
 
 function put(col,id,data){
   S[col][id]=data;render();
-  return enqueue(col+"/"+id,()=>sb.from(TBL[col]).upsert({id,...toRow(col,data)}).then(done)).catch(fail);
+  return sb.from(TBL[col]).insert({id,...toRow(col,data)}).then(done).catch(fail);
 }
 function patch(col,id,p){
   const cur=S[col][id];if(!cur)return Promise.resolve();
   S[col][id]=Object.assign({},cur,p);render();
-  return enqueue(col+"/"+id,()=>sb.from(TBL[col]).update(toRow(col,p)).eq("id",id).then(done)).catch(fail);
+  return sb.from(TBL[col]).update(toRow(col,p)).eq("id",id).then(done).catch(fail);
 }
 function del(col,id){
   delete S[col][id];render();
-  return enqueue(col+"/"+id,()=>sb.from(TBL[col]).delete().eq("id",id).then(done)).catch(fail);
+  return sb.from(TBL[col]).delete().eq("id",id).then(done).catch(fail);
 }
 
-async function load(){
-  const rs=await Promise.all(COLS.map(c=>sb.from(TBL[c]).select("*")));
-  const bad=rs.find(r=>r.error);
-  if(bad){
-    const e=bad.error,why=e&&e.message||"";console.error(e);
-    const net=navigator.onLine===false||/failed to fetch|networkerror|load failed|network request/i.test(why);
-    // уже загружено — экран не трогать (сообщение «Не удалось сохранить» не перебивать), перечитаем при возвращении в приложение
-    if(loaded.items){if(!$(".toast"))toast(net?"Нет связи — показано загруженное раньше":"Не удалось обновить: "+why);return}
-    // совет про SQL — только если таблиц правда нет
-    const noTable=/42P01|PGRST205/.test(e&&e.code||"")||/does not exist|schema cache/i.test(why);
-    main.innerHTML=noTable?`<div class="empty"><b>База ещё не готова</b>Нужно один раз запустить файл 001_korzinka.sql в Supabase → SQL Editor.</div>`
-      :`<div class="empty"><b>${net?"Нет связи":"Не удалось загрузить"}</b>${net?"":`<p>${esc(why)}</p>`}<button class="btn" id="retry">Повторить</button></div>`;
-    const r=$("#retry");if(r)r.onclick=()=>load();
-    return;
-  }
-  const ir=rs[COLS.indexOf("items")].data;noQty=!!ir.length&&!("qty" in ir[0]);
-  const first=!loaded.items;
-  COLS.forEach((c,i)=>{const o={};rs[i].data.forEach(r=>o[r.id]=fromRow(r));S[c]=o;loaded[c]=true});
-  if(first)settle();
+// Показать таблицы (строки базы: с сервера или из снимка на устройстве, поверх — ещё не отправленное)
+let settled=0;     // купленное вниз — при открытии (снимок, потом свежее из базы), дальше — как раньше, при смене вкладки
+function show(t,net){
+  const ir=t.k_items;noQty=!!ir.length&&!("qty" in ir[0]);
+  COLS.forEach(c=>{const o={};t[TBL[c]].forEach(r=>o[r.id]=fromRow(r));S[c]=o;loaded[c]=true});
+  Object.keys(S.ny).forEach(k=>delete S.ny[k]);if(nyOk)t.k_ny.forEach(r=>S.ny[r.id]=fromRow(r));
+  if(!settled||(net&&settled<2&&!OFF.made()))settle();
+  settled=Math.max(settled,net?2:1);
   render();
-  const n=await sb.from(TBL.ny).select("*");
-  if(n.error){if(!nyOk&&tab==="ny"){tab="buy";render()}return}
-  nyOk=true;Object.keys(S.ny).forEach(k=>delete S.ny[k]);n.data.forEach(r=>S.ny[r.id]=fromRow(r));render();
+}
+async function fromDevice(){
+  if(!await OFF.has(TBL.items))return false;
+  for(let m;;){
+    m=OFF.made();const t=await OFF.overlay(),ny=await OFF.has(TBL.ny);
+    if(m!==OFF.made())continue; // пока читали, что-то нажали — перечитать
+    if(!user)return true;
+    nyOk=ny;show(t);return true;
+  }
+}
+// одновременно — только одна загрузка; попросили ещё раз — повторим после неё
+let running=null,again=false;
+function load(){
+  if(running){again=true;return running}
+  running=(async()=>{do{again=false;await loadOnce()}while(again&&user)})().finally(()=>{running=null});
+  return running;
+}
+async function loadOnce(){
+  if(!user)return;
+  // сразу — то, что запомнено на устройстве: в магазине со слабой связью не ждать
+  if(!loaded.items)await fromDevice();
+  await OFF.sync();
+  for(let n=0;n<4&&user&&!OFF.off;n++){
+    const v=OFF.ver(),m=OFF.made();
+    const rs=await Promise.all([...COLS,"ny"].map(c=>OFF.plain(TBL[c]).select("*")));
+    if(OFF.off)break;
+    const bad=rs.slice(0,COLS.length).find(r=>r.error);
+    if(bad)return loadBad(bad.error);
+    const t={};COLS.forEach((c,i)=>t[TBL[c]]=rs[i].data);
+    const ny=rs[COLS.length];t.k_ny=ny.error?null:ny.data;
+    OFF.put(t,v);
+    const all=await OFF.overlay(t);
+    if((v!==OFF.ver()||m!==OFF.made())&&n<3)continue; // пока грузили, что-то нажали или отправили — это уже старое
+    if(!user)return;
+    if(!ny.error)nyOk=true;else if(noTable(ny.error)||!nyOk){nyOk=false;if(tab==="ny")tab="buy"}
+    show(all,true);return;
+  }
+  if(!user)return;
+  if(!loaded.items&&!await fromDevice()){
+    main.innerHTML=`<div class="empty"><b>Нет связи</b><p>Первый раз нужен интернет, потом откроется и без него.</p><button class="btn" id="retry">Повторить</button></div>`;
+    $("#retry").onclick=()=>load();
+  }
+}
+const noTable=e=>/42P01|PGRST205/.test(e&&e.code||"")||/does not exist|schema cache/i.test(e&&e.message||"");
+function loadBad(e){
+  const why=e&&e.message||"";console.error(e);
+  // уже загружено — экран не трогать (сообщение «Не удалось сохранить» не перебивать), перечитаем при возвращении в приложение
+  if(loaded.items){if(!$(".toast"))toast("Не удалось обновить: "+why);return}
+  // совет про SQL — только если таблиц правда нет
+  main.innerHTML=noTable(e)?`<div class="empty"><b>База ещё не готова</b>Нужно один раз запустить файл 001_korzinka.sql в Supabase → SQL Editor.</div>`
+    :`<div class="empty"><b>Не удалось загрузить</b><p>${esc(why)}</p><button class="btn" id="retry">Повторить</button></div>`;
+  const r=$("#retry");if(r)r.onclick=()=>load();
 }
 let channel=null;
 function listen(){
   if(channel)return;
   channel=sb.channel("korzinka");
-  [...COLS,...(nyOk?["ny"]:[])].forEach(c=>channel.on("postgres_changes",{event:"*",schema:"public",table:TBL[c]},p=>{
-    if(p.eventType==="DELETE")delete S[c][p.old.id];else S[c][p.new.id]=fromRow(p.new);
-    render();
+  // изменение с другого устройства — в снимок, а экран — из снимка вместе с ещё не отправленным: свои нажатия не откатываются
+  let t=0;
+  [...COLS,...(nyOk?["ny"]:[])].forEach(c=>channel.on("postgres_changes",{event:"*",schema:"public",table:TBL[c]},async p=>{
+    const gone=p.eventType==="DELETE";
+    await OFF.got(TBL[c],(gone?p.old:p.new).id,gone?null:p.new);
+    clearTimeout(t);t=setTimeout(()=>user&&fromDevice(),60);
   }));
   channel.subscribe();
 }
@@ -130,11 +170,16 @@ function renderLogin(msg="",err=false){
   });
 }
 sb.auth.onAuthStateChange((ev,session)=>{
-  const was=user&&user.id;user=session?session.user:null;
+  if(ev==="SIGNED_OUT"){OFF.signedOut();return setUser(null)}
+  // вход истёк, а связи нет: supabase отвечает «никого» — остаёмся с тем, кто вошёл на этом устройстве
+  setUser(session?session.user:OFF.savedUser());
+});
+function setUser(u){
+  const was=user&&user.id;user=u||null;
   if(!user){tab=tab==="ny"?"buy":tab;NY.show(false);Object.keys(S.ny).forEach(k=>delete S.ny[k]);nyOk=false;loaded={groups:false,items:false,stores:false};renderLogin();return}
   $("#top").hidden=false;
   if(was!==user.id)setTimeout(()=>load().finally(listen),0);
-});
+}
 
 /* ---------- settings: notifications, import, sign out ---------- */
 const pushOk=()=>"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
@@ -143,7 +188,8 @@ async function pushSub(){if(!pushOk())return null;const reg=await navigator.serv
 async function settingsModal(){
   const sub=await pushSub(),on=!!sub&&Notification.permission==="granted";
   const {data:pref}=await sb.from("prefs").select("korz_time").maybeSingle();
-  const t=String((pref&&pref.korz_time)||"10:00").slice(0,5);
+  if(pref&&pref.korz_time)ls.set("korzTime",pref.korz_time);
+  const t=String((pref&&pref.korz_time)||ls.get("korzTime","10:00")).slice(0,5);
   openModal(`<h2>Настройки</h2>
     <p class="qty" style="margin:0">Вы вошли как <b>${esc(user&&user.email)}</b></p>
     <div class="fld"><label>Уведомления на этом устройстве</label>
@@ -174,14 +220,22 @@ async function settingsModal(){
         m2.querySelector("#impRep").onclick=()=>{closeModal();pick("replace")};
       });
     };
-    q("#out").onclick=()=>{closeModal();sb.auth.signOut()};
+    q("#out").onclick=async()=>{
+      if(noNet())return;
+      const n=await OFF.count();
+      if(n&&!await ask(`Не отправлено изменений: ${n}. Они останутся на этом устройстве до следующего входа. Выйти?`,[{v:null,label:"Отмена"},{v:"yes",label:"Выйти"}]))return;
+      closeModal();sb.auth.signOut();
+    };
   });
 }
+// то, что без интернета не сделать: сказать честно и ничего не начинать
+function noNet(){if(OFF.off)toast("Нет связи — это можно только с интернетом",4000);return OFF.off}
 async function savePrefs(row){
   const r=await sb.from("prefs").upsert({user_id:user.id,tz:Intl.DateTimeFormat().resolvedOptions().timeZone,...row});
   if(r.error)fail(r.error);
 }
 async function pushOn(){
+  if(noNet())return;
   if(await Notification.requestPermission()!=="granted"){toast("Без разрешения уведомления не придут");return settingsModal()}
   const reg=await navigator.serviceWorker.ready;
   const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64key(CONFIG.vapid)});
@@ -191,6 +245,7 @@ async function pushOn(){
   await savePrefs({});toast("Уведомления включены");settingsModal();
 }
 async function pushOff(){
+  if(noNet())return;
   const sub=await pushSub();
   if(sub){await sb.from("push_subs").delete().eq("endpoint",sub.endpoint);await sub.unsubscribe()}
   settingsModal();
@@ -207,13 +262,14 @@ let importMode="replace";
 $("#import-file").addEventListener("change",async e=>{
   const f=e.target.files[0];e.target.value="";if(!f)return;
   let d;try{d=JSON.parse(await f.text())}catch(_){return toast("Это не файл Корзинки")}
+  await OFF.sync();if(noNet())return;
   closeModal();toast("Загружаю…");
   const add=importMode==="add";
   const key=s=>String(s||"").trim().toLowerCase();
   // what is in the base right now — not what this page remembers
-  const fromBase=async(t,cols)=>{const r=await sb.from(t).select(cols);done(r);return r.data};
+  const fromBase=async(t,cols)=>{const r=await OFF.plain(t).select(cols);done(r);return r.data};
   try{
-    if(!add)for(const c of ["items","groups","stores"])done(await sb.from(TBL[c]).delete().not("id","is",null));
+    if(!add)for(const c of ["items","groups","stores"])done(await OFF.plain(TBL[c]).delete().not("id","is",null));
     // when adding: a group/store with the same name is reused, an item already present is skipped
     const byName=async t=>add?Object.fromEntries((await fromBase(t,"id,name")).map(x=>[key(x.name),x.id])):{};
     const have={groups:await byName(TBL.groups),stores:await byName(TBL.stores)};
@@ -231,7 +287,7 @@ $("#import-file").addEventListener("change",async e=>{
     const g=rows("groups"),s=rows("stores"),it=rows("items");
     const skipped=Object.keys(d.items||{}).length-it.length;
     // defaultToNull:false — a field missing in some rows takes the column default instead of null
-    const ins=(t,r)=>sb.from(t).insert(r,{defaultToNull:false});
+    const ins=(t,r)=>OFF.plain(t).insert(r,{defaultToNull:false});
     if(g.length)done(await ins(TBL.groups,g));
     if(s.length)done(await ins(TBL.stores,s));
     // an item never points to a group or store the base does not have
@@ -379,6 +435,7 @@ function render(){
     if(t.f)x.focus();
   });
   if(au)auditArrow();
+  chipPlace();
 }
 
 /* ---------- audit: go through items one by one, «есть» / «нет» ---------- */
@@ -759,6 +816,7 @@ const HELP=[
   ["Несохранённое","Закрываешь окно с изменениями (Esc, ✎ у другого товара, на телефоне — нажатие мимо окна) — спрошу: сохранить, не сохранять или остаться. «Отмена» закрывает без вопроса. Если товар с таким же названием уже есть, предупрежу."],
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
   ["Уведомления","⚙ → уведомления на этом устройстве: раз в день, если пора пересчитать что-то в Заначке. Аккаунт тот же, что в «Задачах»."],
+  ["Без интернета","Корзинка открывается и без связи: показывает то, что загрузила в последний раз. Товары, группы, магазины и «Новый год» можно добавлять, менять, отмечать и удалять — всё хранится на устройстве и уйдёт само, когда появится связь. Внизу видно «Нет связи» и сколько изменений ждёт отправки; нажать на пометку — проверить связь сразу. Если одно и то же поправили на двух устройствах, остаётся более новая правка. Настройки, уведомления и загрузка из файла — только с интернетом."],
   ["Загрузка из файла","⚙ → загрузить из файла. Группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся."],
   ["Ошибки","Если что-то сломалось, программа сама записывает это на устройство: «Ошибки: N» внизу этой справки. Там время и место сбоя, отказы базы и когда не было связи. «Скопировать» — и прислать Claude. Названий товаров, почты и паролей в журнале нет. Хранится 30 последних ошибок за 30 дней, у каждого устройства свои; одинаковые складываются в одну строку «×2». Программа не открылась совсем — внизу пустого экрана появится полоска «Программа не запустилась» с той же кнопкой."],
   ["Версия","Номер версии — внизу этой справки (дата и время выкладки). Если приложение давно открыто, а на сайте вышла новая версия, вверху появится «Есть новая версия» — нажми «Обновить»."],
@@ -856,7 +914,7 @@ function groupModal(gid){
         const gs=groupsSorted().filter(x=>x.id);const i=gs.findIndex(x=>x.id===gid),j=i+dir;
         if(j<0||j>=gs.length)return;
         // renumber so swaps are stable even if orders were equal
-        for(let k=0;k<gs.length;k++){const want=k===i?j:k===j?i:k;if((gs[k].order??-1)!==want)await patch("groups",gs[k].id,{order:want})}
+        for(let k=0;k<gs.length;k++){const want=k===i?j:k===j?i:k;if((gs[k].order??-1)!==want)patch("groups",gs[k].id,{order:want})}
         toast(dir<0?"Группа выше":"Группа ниже");
       };
       m.querySelector("#gUp").onclick=()=>move(-1);
@@ -865,7 +923,7 @@ function groupModal(gid){
         if(!await confirmDel(`Удалить группу «${g.name}»${itemsOf(gid).length?` и её товары (${itemsOf(gid).length})`:""}?`))return;
         const its=itemsOf(gid);
         closeModal();
-        for(const it of its)await del("items",it.id);
+        its.forEach(it=>del("items",it.id));
         await del("groups",gid);toast("Группа удалена");
       };
     }
@@ -960,7 +1018,7 @@ function storeModal(sid){
     const delB=m.querySelector("#sDel");
     if(delB){delB.onclick=async()=>{
       if(!await confirmDel(`Удалить магазин «${s.name}»?${n?` Его товары (${n}) станут «Где угодно».`:""}`))return;
-      for(const [id,it] of Object.entries(S.items))if(it.storeId===sid)await patch("items",id,{storeId:""});
+      for(const [id,it] of Object.entries(S.items))if(it.storeId===sid)patch("items",id,{storeId:""});
       await del("stores",sid);storesModal();
     }}
   });
@@ -978,16 +1036,21 @@ function shrink(file){
   });
 }
 
+// пометка «Нет связи» (offline.js) стоит над нижней полосой, какой бы высоты та ни была; ничего не сдвигает
+function chipPlace(){const sh=$("#share"),ab=$(".abar")||$(".nygo"),h=sh.hidden?(ab&&ab.offsetHeight?ab.offsetHeight+12:0):sh.offsetHeight;document.body.style.setProperty("--chip",h+"px")}
+addEventListener("resize",chipPlace);
 let tt=null;
 // act — кнопка в сообщении ({label, fn}), например «Вернуть». Сообщение нажатий не ловит (кроме своей кнопки):
 // под ним остаются рабочими − / + / ✎ строки; над полосой «Отправить список» — по её настоящей высоте
 function toast(msg,ms,act){let el=$(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}
   el.textContent=msg;
   if(act){const b=document.createElement("button");b.type="button";b.className="tact";b.textContent=act.label;b.onclick=()=>{clearTimeout(tt);el.remove();act.fn()};el.append(b)}
-  const sh=$("#share");el.style.bottom=sh&&!sh.hidden&&sh.offsetHeight?sh.offsetHeight+10+"px":"";
+  const sh=$("#share");const chip=$("#net-chip")?32:0;el.style.bottom=sh&&!sh.hidden&&sh.offsetHeight?sh.offsetHeight+10+chip+"px":chip?"calc(var(--chip,0px) + 42px)":"";
   clearTimeout(tt);tt=setTimeout(()=>el.remove(),ms||(/^Не удалось/.test(msg)?7000:2200))}
 
 NY.init({S,main,esc,render,put,patch,del,newId,nameKey,sameName,allItems,snapshot,markNeed,toast,shifted,guard,openPanel,closeModal,wireForm,wireEmoji,confirmDel});
+if(OFF.savedUser())setUser(OFF.savedUser()); // не ждать, пока supabase полминуты пробует обновить вход без связи
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{}); // просьба браузеру не чистить данные приложения
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.error(e));
 })();
 

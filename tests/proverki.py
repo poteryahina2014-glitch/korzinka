@@ -668,41 +668,25 @@ def c10(a):
     a.eq([x[2].get("qty") for x in p.evaluate("__log")], [2, 3], "Порядок записей")
     p.evaluate("window.__lag=null")
     a.tab("cat")
-    a.step("нет связи: отметка не сохранилась — сказано, экран на месте")
-    seen = len(a.bad)
+    a.step("вернулась в приложение без связи — список на месте, «Нет связи», связь вернулась — пометки нет")
     p.evaluate("window.__offline=true")
-    a.click(a.row("Молоко").locator(".tog"))
-    expect(p.locator(".toast"), "Нет сообщения о несохранённом").to_contain_text("Не удалось сохранить")
-    p.wait_for_timeout(100)
-    a.eq(a.names, ["Молоко", "Хлеб"], "Без связи пропал список")
-    a.eq(a.db("k_items", "Молоко")["need"], False, "База без связи")
-    a.step("связь вернулась: экран как в базе, новая запись проходит")
-    p.evaluate("window.__offline=false")
-    del a.bad[seen:]  # ошибки «нет связи» в журнале — ожидаемые
     a.reload()
-    expect(a.row("Молоко"), "После связи «Молоко» всё ещё отмечено").not_to_have_class(re.compile(r"\bneed\b"))
-    a.count(1)
-    a.click(a.row("Молоко").locator(".tog"))
-    a.eq(lambda: a.db("k_items", "Молоко")["need"], True, "После сбоя запись того же товара не дошла")
-    a.count(2)
-    a.step("вернулась в приложение без связи — список на месте, «Нет связи»")
-    seen = len(a.bad)
-    p.evaluate("window.__offline=true")
-    p.locator(".toast").evaluate_all("els=>els.forEach(e=>e.remove())")
-    a.reload()
-    expect(p.locator(".toast"), "Нет сообщения «Нет связи»").to_have_text("Нет связи — показано загруженное раньше")
+    expect(p.locator("#net-chip"), "Нет пометки «Нет связи»").to_have_text("Нет связи")
     a.eq(a.names, ["Молоко", "Хлеб"], "Без связи при возвращении пропал список")
-    del a.bad[seen:]
+    p.evaluate("window.__offline=false")
+    a.reload()
+    a.see(p.locator("#net-chip"), 0, "Пометка «Нет связи» не ушла")
     a.step("первая загрузка без связи — «Нет связи» и «Повторить», не совет про SQL")
-    q = a.ctx.new_page()  # новая страница, база пустая и без связи с самого начала
+    q = a.p.context.browser.new_context(service_workers="block").new_page()  # другое устройство: снимка нет, база пустая и без связи с самого начала
     q.add_init_script("window.__offline=true")
+    q.route("**/test", lambda r: r.fulfill(body=page_html(App.docs), content_type="text/html; charset=utf-8"))
     q.goto(p.url)
     expect(q.locator("#main"), "Первая загрузка без связи").to_contain_text("Нет связи")
     expect(q.locator("#main"), "Без связи — совет запускать SQL").not_to_contain_text("001_korzinka.sql")
     q.evaluate("window.__offline=false")
     q.locator("#retry").click()
     expect(q.locator("#main"), "«Повторить» не загрузил").not_to_contain_text("Нет связи")
-    q.close()
+    q.context.close()
 
 
 def c11(a):
@@ -844,11 +828,224 @@ def c13(a):
     expect(a.row("Яйца"), "Справочник не открылся").to_have_count(1)
 
 
+# --- без интернета (offline.js, offline-korzinka.js)
+def net(a, off):
+    """выключить или включить связь (включить — как событие «online» в браузере)"""
+    a.p.evaluate("off=>{__offline=off;dispatchEvent(new Event(off?'offline':'online'))}", off)
+    expect(a.p.locator("#net-chip"), "Нет пометки «Нет связи»" if off else "Пометка «Нет связи» не ушла").to_have_count(1 if off else 0)
+
+
+def reopen(a, off=True, login=True):
+    """закрыть и открыть приложение"""
+    a.p.evaluate("([off,login])=>{localStorage.setItem('sb-mock-auth-token',JSON.stringify({user:{id:'u1',email:'t@example.com'}}));__offline=off;__login=login;mockKeep()}", [off, login])
+    a.p.wait_for_timeout(500)
+    a.p.reload()
+    expect(a.p.locator(".viewbar").first, "Не открылось").to_be_visible()
+
+
+def waits(a, n):
+    """сколько изменений ждёт отправки"""
+    a.eq(lambda: a.p.evaluate("()=>OFF.count()"), n, "Ждёт отправки")
+
+
+def quick(a, name):
+    a.tab("buy")
+    a.fill("#quickName", name)
+    a.click("#quick button[type=submit], #quick button:not([type])")
+    a.see(a.row(name), 1, f"«{name}» нет на экране")
+
+
+def other(a, title, minutes, **k):
+    """правка с другого устройства: minutes — сколько минут назад (0 — сейчас, отрицательное — позже)"""
+    a.p.evaluate("([n,m,k])=>{for(const t of ['k_items','k_ny']){const r=__db[t].find(x=>x.name===n);if(r)Object.assign(r,k,{updated_at:new Date(Date.now()-m*6e4).toISOString()})}}", [title, minutes, k])
+
+
+def c14(a):
+    p = a.p
+    a.seed([item("i1", "Молоко", need=True, qty=2), item("i2", "Хлеб", need=True), item("i3", "Сыр")])
+    top = p.locator("#main").bounding_box()["y"]
+    net(a, True)
+    a.step("без связи: добавить, «Купила», снять, изменить")
+    a.eq(p.locator("#main").bounding_box()["y"], top, "Экран сдвинулся")
+    quick(a, "Свечи")
+    a.click(a.row("Молоко").locator(".check"))
+    a.click(a.row("Хлеб").locator(".check"))
+    a.click(a.row("Хлеб").locator(".check"))
+    waits(a, 4)
+    expect(p.locator("#net-chip"), "Нет счёта").to_have_text("Нет связи · отправлю позже: 4")
+    a.eq(a.db("k_items", "Свечи"), None, "До связи в базе")
+    r = p.evaluate("()=>{const b=s=>document.querySelector(s).getBoundingClientRect(),c=b('#net-chip'),n=b('#share');return [c.bottom<=n.top,c.left>=0&&c.right<=innerWidth]}")
+    a.eq(r, [True, True], "Пометка: над нижней полосой и в экране")
+    a.step("закрыть и открыть без связи, вход истёк")
+    reopen(a, login=False)
+    a.see(p.locator("#email"), 0, "Выкинуло на экран входа")
+    a.see(a.row("Свечи"), 1, "Новый товар не пережил закрытие")
+    expect(a.row("Молоко"), "«Купила» не пережила закрытие").to_have_class(re.compile(r"\bdone\b"))
+    expect(a.row("Хлеб"), "Снятая отметка вернулась").not_to_have_class(re.compile(r"\bdone\b"))
+    a.step("правка ещё не отправленного и «Убрать купленное»")
+    a.click(a.row("Свечи").locator("[data-act=editItem]"))
+    a.fill("#iName", "Свечи большие")
+    a.save()
+    a.see(a.row("Свечи большие"), 1, "Правки не видно")
+    a.click(p.locator("#btnFinish:visible, #main [data-act=finish]:visible").first)
+    a.see(a.row("Молоко"), 0, "Купленное не ушло")
+    a.step("связь вернулась — всё в базе по одному разу")
+    net(a, False)
+    waits(a, 0)
+    a.eq(len([x for x in a.db("k_items") if x["name"].startswith("Свечи")]), 1, "Новый товар в базе")
+    a.eq(a.db("k_items", "Свечи большие")["need"], True, "Свечи в базе")
+    m = a.db("k_items", "Молоко")
+    a.eq([m["need"], m["in_cart"], m["qty"], len(m["history"])], [False, False, None, 1], "Молоко в базе")
+    a.eq(a.db("k_items", "Хлеб")["in_cart"], False, "Хлеб в базе")
+    expect(p.locator(".toast"), "Не сказано об отправке").to_contain_text("отправлено")
+
+
+def c15(a):
+    p = a.p
+    a.seed([item("i1", "Корм", need=True, qty=2, norm=5, stock=3, in_cart=True), item("i2", "Хлеб", need=True)])
+    a.step("ответ потерялся: «Убрать купленное» и новый товар не удваиваются")
+    a.tab("buy")
+    a.pause()
+    p.evaluate("window.__lose=1")
+    a.click("#main [data-act=finish]")
+    a.eq(lambda: p.evaluate("__lose"), 0, "Запись не дошла до базы")
+    p.evaluate("window.__offline=true")
+    expect(p.locator("#net-chip"), "Нет пометки").to_be_visible()
+    a.eq(a.db("k_items", "Корм")["stock"], 5, "База приняла")
+    waits(a, 1)
+    net(a, False)
+    waits(a, 0)
+    k = a.db("k_items", "Корм")
+    a.eq([k["stock"], len(k["history"]), k["need"]], [5, 1, False], "Корм после повтора")
+    p.evaluate("window.__lose=1")
+    quick(a, "Соль")
+    a.eq(lambda: p.evaluate("__lose"), 0, "Запись не дошла до базы")
+    p.evaluate("window.__offline=true")
+    expect(p.locator("#net-chip"), "Нет пометки").to_be_visible()
+    reopen(a)
+    waits(a, 1)
+    net(a, False)
+    waits(a, 0)
+    a.eq(len([x for x in a.db("k_items") if x["name"] == "Соль"]), 1, "Соль в базе")
+    a.step("база отказала — товар не пропадает, «Не отправлено», потом уходит")
+    net(a, True)
+    quick(a, "Перец")
+    p.evaluate("async()=>{__refuse=(await OFF.overlay()).k_items.find(x=>x.name==='Перец').id;__offline=false;dispatchEvent(new Event('online'))}")
+    expect(p.locator("#net-chip"), "Не сказано о неотправленном").to_have_text("Не отправлено: 1")
+    a.see(a.row("Перец"), 1, "Перец пропал с экрана")
+    a.bad.clear()  # отказ базы нарочно пишется в журнал
+    p.evaluate("window.__refuse=null")
+    a.click("#net-chip")
+    waits(a, 0)
+    a.eq(a.db("k_items", "Перец")["need"], True, "Перец в базе")
+
+
+def c16(a):
+    p = a.p
+    a.seed([item("i1", "Молоко"), item("i2", "Хлеб"), item("i3", "Сыр"), item("i4", "Рис"), item("i5", "Соль"), item("i6", "Чай", one_off=True, need=True)])
+    a.tab("cat")
+    net(a, True)
+    a.step("спор: правки на двух устройствах")
+    for n in ("Молоко", "Хлеб", "Рис", "Соль"):
+        a.click(a.row(n).locator(".tog"))
+    a.click(a.row("Сыр").locator("[data-act=editItem]"))
+    a.fill("#iNote", "твёрдый")
+    a.save()
+    a.tab("buy")
+    a.click(a.row("Чай").locator("[data-d='-1']"))
+    waits(a, 6)
+    other(a, "Молоко", 60, note="старая правка другого поля")
+    other(a, "Хлеб", -5, name="Хлеб чёрный")
+    other(a, "Сыр", -5, name="Сыр гауда", note="")
+    other(a, "Рис", -5, need=True, qty=4)
+    p.evaluate("__db.k_items=__db.k_items.filter(x=>x.name!=='Соль')")
+    other(a, "Чай", -5, note="уже нужен")
+    net(a, False)
+    waits(a, 0)
+    r = a.db("k_items", "Молоко")
+    a.eq([r["need"], r["note"]], [True, "старая правка другого поля"], "Молоко: обе правки")
+    a.eq(a.db("k_items", "Хлеб чёрный")["need"], True, "Хлеб: отметка и новое имя")
+    r = a.db("k_items", "Сыр гауда")
+    a.eq(r and r["note"], "твёрдый", "Сыр: окно правки не стёрло чужое имя, заметка наша")
+    a.eq([a.db("k_items", "Рис")[k] for k in ("need", "qty")], [True, 4], "Рис: новее — чужое")
+    a.eq(a.db("k_items", "Соль"), None, "Удалённое там не воскресло")
+    a.eq((a.db("k_items", "Чай") or {}).get("need"), True, "Поправленное позже не удалено")
+    a.step("правка с другого устройства при связи видна сразу, свои нажатия не откатываются, без связи — тоже новая")
+    p.evaluate("()=>{const r=__db.k_items.find(x=>x.name==='Молоко');r.note='с телефона';__live.find(l=>l[0]==='k_items')[1]({eventType:'UPDATE',new:{...r}})}")
+    a.tab("cat")
+    expect(a.row("Молоко"), "Живая правка не видна").to_contain_text("с телефона")
+    reopen(a)
+    a.tab("cat")
+    expect(a.row("Молоко"), "Живая правка не попала в снимок").to_contain_text("с телефона")
+    a.step("товар в новую группу без связи; удалённая группа")
+    a.click("[data-act=addGroup]")
+    a.fill("#gName", "Дача")
+    a.save()
+    a.click(p.locator("section.group", has_text="Дача").locator("[data-act=addItem]"))
+    a.fill("#iName", "Лопата")
+    a.save()
+    a.click(p.locator("section.group", has_text="Питомцы").locator("[data-act=addItem]"))
+    a.fill("#iName", "Игрушка")
+    a.save()
+    p.evaluate("__db.k_groups=__db.k_groups.filter(g=>g.name!=='Питомцы')")
+    net(a, False)
+    waits(a, 0)
+    a.eq(a.db("k_items", "Лопата")["group_id"], a.db("k_groups", "Дача")["id"], "Лопата в новой группе")
+    a.eq(a.db("k_items", "Игрушка")["group_id"], None, "Игрушка без удалённой группы")
+
+
+def c17(a):
+    p = a.p
+    a.seed([item("i1", "Яйца")])
+    ny_day(a, "2027-12-20T12:00:00")
+
+    def put(key, text):
+        p.locator(f'[data-nyadd="{key}"] input').fill(text)
+        p.keyboard.press("Enter")
+    a.click("#tabNy")
+    put("who", "Мама")
+    a.eq(lambda: bool(a.db("k_ny", "Мама")), True, "Мама в базе")
+    put("g" + a.db("k_ny", "Мама")["id"], "Шарф")
+    a.eq(lambda: len(a.db("k_ny", "Мама")["list"]), 1, "Подарок в базе")
+    a.step("«Новый год» без связи")
+    net(a, True)
+    put("g" + a.db("k_ny", "Мама")["id"], "Чай")
+    put("who", "Папа")
+    a.step("тем временем на ПК добавили маме другой подарок")
+    p.evaluate("()=>{const r=__db.k_ny.find(x=>x.name==='Мама');r.list=[...r.list,{n:'Книга',s:0}];r.updated_at=new Date(Date.now()+3e5).toISOString()}")
+    reopen(a)
+    ny_day(a, "2027-12-20T12:00:00")
+    a.click("#tabNy")
+    expect(p.locator(".nyhd", has_text="Папа"), "Папа не пережил закрытие").to_be_visible()
+    net(a, False)
+    waits(a, 0)
+    a.eq(sorted(g["n"] for g in a.db("k_ny", "Мама")["list"]), ["Книга", "Чай", "Шарф"], "Подарки с двух устройств")
+    a.eq(len([x for x in a.db("k_ny") if x["name"] == "Папа"]), 1, "Папа в базе")
+    a.step("пометка не закрывает «В «Купить»»")
+    a.click('[data-ny="sec"][data-s="m"]')
+    put("dsalad", "Оливье")
+    a.eq(lambda: bool(a.db("k_ny", "Оливье")), True, "Блюдо в базе")
+    put("i" + a.db("k_ny", "Оливье")["id"], "Горошек")
+    a.click('[data-ny="sec"][data-s="p"]')
+    net(a, True)
+    r = p.evaluate("()=>document.querySelector('#net-chip').getBoundingClientRect().bottom<=document.querySelector('.nygo').getBoundingClientRect().top||document.querySelector('#net-chip').getBoundingClientRect().top>=document.querySelector('.nygo').getBoundingClientRect().bottom")
+    a.eq(r, True, "Пометка закрыла кнопку")
+    net(a, False)
+    a.step("настройки без связи — честный отказ")
+    net(a, True)
+    a.click("[data-act=settings]")
+    a.click("#out")
+    expect(p.locator(".toast"), "Нет честного отказа").to_contain_text("Нет связи")
+    a.see(p.locator("#email"), 0, "Вышла из аккаунта без связи")
+
+
 CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),
           ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667),
           ("Заначка: норма − есть", c7, 1280, 800), ("Пройтись по дому", c8, 1280, 800), ("Загрузка файла без дублей", c9, 1280, 800),
           ("Нет связи и очередь записи", c10, 1280, 800), ("Поиск и «Вернуть»", c11, 375, 667),
-          ("Новый год: подарки, меню, продукты", c12, 1280, 800), ("Новый год на телефоне", c13, 375, 720)]
+          ("Новый год: подарки, меню, продукты", c12, 1280, 800), ("Новый год на телефоне", c13, 375, 720),
+          ("Без связи: список и отметки", c14, 375, 720), ("Без связи: ответ потерялся, база отказала", c15, 1280, 800),
+          ("Без связи: спор устройств", c16, 1280, 800), ("Без связи: Новый год и отказы", c17, 375, 720)]
 
 
 # ---------------- запуск ----------------
