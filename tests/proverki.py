@@ -1007,6 +1007,9 @@ def c15(a):
     p.evaluate("async()=>{__refuse=(await OFF.overlay()).k_items.find(x=>x.name==='Перец').id;__offline=false;dispatchEvent(new Event('online'))}")
     expect(p.locator("#net-chip"), "Не сказано о неотправленном").to_have_text("Не отправлено: 1")
     a.see(a.row("Перец"), 1, "Перец пропал с экрана")
+    asked = """async()=>{const t=[];Object.defineProperty(navigator.serviceWorker,'ready',{value:Promise.resolve({sync:{register:async x=>{t.push(x)}},getNotifications:async()=>[]}),configurable:true});
+        Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));await new Promise(r=>setTimeout(r,300));delete document.hidden;return t.join()}"""
+    a.eq(p.evaluate(asked), "", "База отказала — напоминание «открой, и отправятся» было бы неправдой")
     a.bad.clear()  # отказ базы нарочно пишется в журнал
     p.evaluate("window.__refuse=null")
     a.click("#net-chip")
