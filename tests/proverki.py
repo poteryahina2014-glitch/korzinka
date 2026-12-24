@@ -686,6 +686,9 @@ def c10(a):
     a.reload()
     expect(p.locator("#net-chip"), "Нет пометки «Нет связи»").to_have_text("Нет связи")
     a.eq(a.names, ["Молоко", "Хлеб"], "Без связи при возвращении пропал список")
+    a.click("#net-chip")
+    a.see(p.locator(".toast", has_text="Можно записывать"), 1, "Нажала на «Нет связи» — нет ответа")
+    p.evaluate("()=>document.querySelector('.toast').remove()")  # иначе заслонит сообщение в следующем шаге
     p.evaluate("window.__offline=false")
     a.reload()
     a.see(p.locator("#net-chip"), 0, "Пометка «Нет связи» не ушла")
