@@ -689,6 +689,13 @@ def c10(a):
     p.evaluate("window.__offline=false")
     a.reload()
     a.see(p.locator("#net-chip"), 0, "Пометка «Нет связи» не ушла")
+    a.step("вернулась в приложение, а база ответила ошибкой — список на месте, причина сказана")
+    p.evaluate("()=>{window.__was=__db.k_items;delete __db.k_items}")
+    a.reload()
+    expect(p.locator(".toast"), "Об ошибке базы промолчали").to_contain_text("Не удалось обновить")
+    a.eq(a.names, ["Молоко", "Хлеб"], "Из-за ошибки базы пропал список")
+    p.evaluate("()=>{__db.k_items=__was}")
+    a.bad.clear()  # отказ базы — нарочно
     a.step("первая загрузка без связи — «Нет связи» и «Повторить», не совет про SQL")
     q = a.p.context.browser.new_context(service_workers="block").new_page()  # другое устройство: снимка нет, база пустая и без связи с самого начала
     q.add_init_script("window.__offline=true")
@@ -1015,6 +1022,16 @@ def c15(a):
     a.click("#net-chip")
     waits(a, 0)
     a.eq(a.db("k_items", "Перец")["need"], True, "Перец в базе")
+    a.step("база отказала при связи — на экране как в базе, следующая правка этого товара сохраняется")
+    plus = a.row("Хлеб").locator("[data-d='1']")
+    p.evaluate("window.__refuse='i2'")
+    a.click(plus)
+    expect(p.locator(".toast"), "Отказ базы промолчали").to_contain_text("Не удалось сохранить")
+    p.evaluate("window.__refuse=null")
+    a.see(p.locator("#net-chip"), 0, "Отказанная правка осталась ждать отправки")
+    a.click(plus)
+    a.eq(lambda: a.db("k_items", "Хлеб")["qty"], 2, "После отказа товар больше не сохраняется")
+    a.bad.clear()  # и этот отказ — нарочно
 
 
 def c16(a):

@@ -13,7 +13,7 @@ import os, shutil, subprocess, sys, tempfile, time
 sys.stdout.reconfigure(encoding="utf-8")
 HERE = os.path.dirname(os.path.abspath(__file__))
 DOCS = os.path.join(os.path.dirname(HERE), "docs")
-A, C = "app.js", "style.css"
+A, C, O = "app.js", "style.css", "offline.js"
 APPEND = None  # вместо «что найти»: дописать в конец файла
 
 BREAKS = [
@@ -21,7 +21,7 @@ BREAKS = [
         'if(!await confirmDel(`Удалить «${it.name}»?`))return;',
         'if(!delB.dataset.sure){delB.dataset.sure=1;delB.textContent="Точно удалить?";return}')]),
     ("Р2", "от ✓ список едет вниз, второй щелчок двойного не глушится", [
-        (A, 'if(Object.values(S.items).some(i=>i.need&&inFilter(i)))h+=', 'if(inCart)h+='),
+        (A, 'if(!ph&&Object.values(S.items).some(i=>i.need&&inFilter(i)))h+=', 'if(!ph&&inCart)h+='),
         (A, 'else if(e.detail&&a==="cart")shifted(false);', '')]),
     ("Р3", "товар без группы переезжает в первую группу", [(A,
         '+`<option value=""${sel===""?" selected":""}>Без группы</option>`', '')]),
@@ -34,7 +34,7 @@ BREAKS = [
         'let h=(od.length?`<div class="banner"><b>Пора пересчитать запасы</b></div>`:"")+`<div class="toolbar"><button class="btn pri" data-act="addItem" data-norm="1">')]),
     ("Р8", "несохранённое пропадает без вопроса", [(A, 'if(!m||!m.isDirty||!m.isDirty())return then();', 'return then();')]),
     ("Н1", "новое не сохраняется в базу (на экране есть)", [(A,
-        'sb.from(TBL[col]).upsert({id,...toRow(col,data)}).then(done)', 'Promise.resolve()')]),
+        'sb.from(TBL[col]).insert({id,...toRow(col,data)}).then(done)', 'Promise.resolve()')]),
     ("Н2", "число на «Купить» считает и купленное", [(A,
         '$("#cntBuy").textContent=needAll.filter(i=>!i.inCart).length', '$("#cntBuy").textContent=needAll.length')]),
     ("Н3", "заметка пропала из текста списка", [(A, '+(it.note?" ("+it.note+")":"")', '')]),
@@ -48,29 +48,30 @@ BREAKS = [
     ("Н8", "название нужного товара цветом фона — не видно глазами", [(C, APPEND, '\n.row.need .nm{color:var(--need-bg)}\n')]),
     # добавлено 29.11.2026 вместе с проверками 7–10 (Заначка, «Пройтись по дому», загрузка файла, нет связи)
     ("Р9", "загрузка файла: недостающие поля — null (упало у Юли 29.10)", [(A,
-        'sb.from(t).insert(r,{defaultToNull:false})', 'sb.from(t).insert(r)')]),
+        'OFF.plain(t).insert(r,{defaultToNull:false})', 'OFF.plain(t).insert(r)')]),
     ("Р10", "загрузка файла берёт группы из памяти страницы, а не из базы (FK у Юли)", [(A,
         'Object.fromEntries((await fromBase(t,"id,name")).map(x=>[key(x.name),x.id]))',
         'Object.fromEntries(Object.entries(S[t===TBL.groups?"groups":"stores"]).map(([id,x])=>[key(x.name),id]))')]),
     ("Р11", "без связи весь список пропадает, «База ещё не готова» (ревизия 10.11, нашла и проверка 10)", [(A,
         'if(loaded.items){if(!$(".toast"))', 'if(false){if(!$(".toast"))')]),
-    ("Р12", "без связи при первой загрузке — совет запускать SQL", [(A,
-        'main.innerHTML=noTable?', 'main.innerHTML=true?')]),
+    ("Р12", "без связи при первой загрузке — совет запускать SQL", [
+        (A, 'if(OFF.off)break;', ''),
+        (A, 'main.innerHTML=noTable(e)?', 'main.innerHTML=true?')]),
     ("Н9", "Заначка: в список вся норма, а не норма − есть", [(A, 'qty:low?+it.norm-v:null', 'qty:low?+it.norm:null')]),
     ("Н10", "«Нет» в проверке не обнуляет запас Заначки", [(A, 'p.stock=0;p.checkedAt=Date.now();', 'p.checkedAt=Date.now();')]),
     ("Н11", "«Есть» у купленного в проверке не прибавляет запас", [(A,
-        'if(it.inCart)bought(id);else patch(', 'patch(')]),
+        'const p={stock:Math.max(+it.stock||0,+it.norm),checkedAt:', 'const p={checkedAt:')]),
     ("Н12", "«Сохранить» в проверке — до всех ответов", [(A,
         'data-act="auditSave"${left?" disabled":""}', 'data-act="auditSave"')]),
     ("Н13", "повторная загрузка файла плодит дубли товаров", [(A,
         'if(col==="items"&&haveItems.has(key(v.name)))return [];', '')]),
     ("Н14", "«Удалить всё и загрузить» не удаляет старое", [(A,
-        'if(!add)for(const c of ["items","groups","stores"])done(await sb.from(TBL[c]).delete().not("id","is",null));', '')]),
-    ("Н15", "записи одного товара идут наперегонки (без очереди)", [(A,
-        'const p=(queues[path]||Promise.resolve()).then(fn,fn);', 'const p=Promise.resolve().then(fn,fn);')]),
-    ("Н16", "после одной несохранённой записи товар больше не сохраняется", [(A,
-        'const p=(queues[path]||Promise.resolve()).then(fn,fn);queues[path]=p.catch(()=>{});',
-        'const p=(queues[path]||Promise.resolve()).then(fn);queues[path]=p;')]),
+        'if(!add)for(const c of ["items","groups","stores"])done(await OFF.plain(TBL[c]).delete().not("id","is",null));', '')]),
+    ("Н15", "записи одного товара идут наперегонки (без очереди)", [(O,
+        'const lock = fn => (navigator.locks ? navigator.locks.request(cfg.store, fn) : (chain = chain.then(fn, fn)));',
+        'const lock = fn => fn();')]),
+    ("Н16", "после одной несохранённой записи товар больше не сохраняется", [(O,
+        'if (r.error && !now) { stuck.set(', 'if (r.error) { stuck.set(')]),
 ]
 
 
