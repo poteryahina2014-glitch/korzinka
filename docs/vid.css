@@ -1,0 +1,58 @@
+/* Вид Корзинки «Ценники» (эскиз — Эскизы\Свой вид.html): жёлтая полка магазина, чёрный узкий шрифт ценника.
+   Размеры и устройство — style.css, цвета — там же (:root). Шрифты Sofia Sans лежат в fonts/ (лицензия OFL — рядом), чтобы были и без интернета. */
+@font-face{font-family:"Sofia Sans";font-weight:400 800;font-display:swap;src:url(fonts/sofia-cyr.woff2) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Sofia Sans";font-weight:400 800;font-display:swap;src:url(fonts/sofia-lat.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Sofia Sans Extra Condensed";font-weight:800;font-display:swap;src:url(fonts/sofia-xcond-cyr.woff2) format("woff2");unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:"Sofia Sans Extra Condensed";font-weight:800;font-display:swap;src:url(fonts/sofia-xcond-lat.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+/* читаемость чисел и подписей в любой теме, подписи полей в две строки не сдвигают поля */
+:root :is(.tabs button[aria-pressed="true"],.chip[aria-pressed="true"]) .cnt{background:color-mix(in srgb,currentColor 8%,transparent)}
+:root .seg button[aria-pressed="true"]{color:var(--ink)}
+:root .row.need :is(.slink,.note-t),:root .tile.need :is(.slink,.note-t){color:var(--need-ink)}
+:root .grid2 .fld{justify-content:flex-end}
+
+/* шапка-полка, ценники магазинов. --band — цвет шапки: жёлтая только в светлой «Ценники» */
+:root body{--band:#ffdc1f;--band-ink:#17181c;--tag:#ffdc1f;--tag-ink:#17181c;--well:rgba(255,255,255,.55);font-size:16px}
+:root[data-palette=dark] body{--band:#1d1e22;--band-ink:#f4f4f1;--well:#282a2f}
+:root:not([data-palette=own],[data-palette=dark]) body{--band:var(--surface);--band-ink:var(--ink);--tag:var(--accent-soft);--tag-ink:var(--ink);--well:var(--surface-2)}
+:root body.ny-on{--band:var(--surface);--band-ink:var(--ink);--tag:var(--accent);--tag-ink:var(--accent-ink);--well:var(--surface-2)}
+:root header,:root body::before{background:var(--band)}
+:root header{color:var(--band-ink);border-bottom:3px solid var(--tag-line,var(--band-ink))}
+:root[data-palette=dark] body:not(.ny-on){--tag-line:var(--tag)}
+:root:not([data-palette=own],[data-palette=dark]) body,:root body.ny-on{--tag-line:var(--accent)}
+:root header .gear{color:var(--band-ink)}
+:root header .gear:hover{background:var(--well)}
+:root .tabs{background:var(--well);border-color:transparent;border-radius:9px}
+:root .tabs button{border-radius:6px}
+:root :is(.btn,.toolbar input,.toolbar select,.seg,.viewsw,.chip,.fld input,.fld select,.banner.rem){border-radius:7px}
+:root .row .pic{border-radius:6px}
+:root .chip{padding-inline:10px}
+:root .gtitle{background:var(--tag);color:var(--tag-ink);font-weight:800;font-size:21px;line-height:1;padding:4px 11px 5px 8px;border-radius:4px;box-shadow:0 1px 0 rgba(0,0,0,.25)}
+:root .gtitle .chev{color:inherit;font-size:10px}
+:root .gcount{font:inherit;color:inherit;border-left:1px solid currentColor;padding-left:8px;margin-left:2px}
+:root .qn{font:800 21px/1 var(--f-display)}
+:root .brand{font-weight:800;font-size:27px;line-height:1;letter-spacing:0}
+:root :is(.modal h2,.empty b,.banner b){font-weight:800;font-size:25px;line-height:1.05}
+:root .ov.ask h2{font:600 17px/1.3 var(--f-body)}
+:root .nysec h2{font-weight:800;font-size:23px}
+:root .nyhero h1{font-weight:800;font-size:36px}
+:root .tile .nm{font:800 18px/1.05 var(--f-display)}
+:root .check{border-radius:6px;border-color:var(--muted)}
+:root .done .check{border-color:var(--accent)}
+
+@media (max-width:599.98px){
+  :root .gcount{font-size:16px;white-space:nowrap;padding-left:6px;margin-left:0}
+  :root .gtitle{font-size:19px;padding:3px 10px 4px 7px}
+  :root .tabs button{font-size:15px}
+  :root .row .pic{border-radius:6px}
+  :root .nyhero h1{font-size:28px}
+}
+
+/* Тема в ⚙ (themes.js): кружки, выбранный — обведён */
+.thmrow{display:flex;align-items:center;gap:12px;height:40px} /* высота одна: название в две строки окно не растягивает */
+.thm{display:flex;gap:9px}
+.thm button{width:32px;height:32px;border-radius:50%;border:2px solid var(--surface);outline:2px solid var(--line);padding:0}
+.thm button[aria-pressed=true]{outline-color:var(--ink)}
+.thm button[data-th=own]{background:linear-gradient(135deg,#ffdc1f 50%,#fff 50%)!important}
+.thm button[data-th=dark]{background:linear-gradient(135deg,#ffdc1f 50%,#17181c 50%)!important}
+.thm-name{font-weight:600;line-height:1.2}

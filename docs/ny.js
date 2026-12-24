@@ -177,7 +177,7 @@ let shown=false;
 function show(on){
   if(on===shown)return;shown=on;
   document.body.classList.toggle("ny-on",on);snow(on);
-  const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=on?"#17302a":"#2d7a4c";
+  const m=document.querySelector('meta[name="theme-color"]');if(m)m.content=on?"#17302a":VID.bar();
 }
 return {init(api){A=api;S=api.S;A.main.addEventListener("click",click);A.main.addEventListener("submit",submit)},html,show,season,curYear};
 })();

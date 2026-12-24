@@ -147,7 +147,12 @@ def main():
         p.evaluate("async()=>{await (await caches.open('tasks-v4')).put('/tasks/',new Response('чужое'));await (await caches.open('korzinka-v1')).put('/x',new Response('старое'))}")
         p.goto(url)
         expect(item(p, "Молоко")).to_be_visible()
-        p.wait_for_function("async()=>{const k=await caches.keys();if(!k.includes('korzinka-v4'))return false;const c=await caches.open('korzinka-v4');return !!navigator.serviceWorker.controller&&!(await caches.keys()).includes('korzinka-v1')&&(await c.keys()).length>=17}")
+        ready = """async()=>{const k=await caches.keys();if(!k.includes('korzinka-v5')||k.includes('korzinka-v1')||!navigator.serviceWorker.controller)return false;
+            return (await (await caches.open('korzinka-v5')).keys()).length>=26}"""
+        for _ in range(100):  # wait_for_function обещаний (async) не дожидается — спрашиваем сами
+            if p.evaluate(ready):
+                break
+            p.wait_for_timeout(150)
         ok(not any(k == "Bearer " + KEY for _, _, k in SEEN), "со связью: открылось, программа в кэше, без входа в базу не ходим")
         keys = p.evaluate("()=>caches.keys()")
         ok("tasks-v4" in keys and "korzinka-v1" not in keys, "кэш другого приложения цел, свой старый убран")

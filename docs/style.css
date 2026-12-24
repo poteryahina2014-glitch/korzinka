@@ -1,23 +1,13 @@
 /* Layout: sticky header with two tabs (Купить / Справочник), groups as sections, list or tile grid inside; share bar pinned to the bottom on the Купить tab */
-:root{
-  --bg:#eef3ee; --surface:#ffffff; --surface-2:#f6f9f6; --ink:#1b2820; --muted:#627168; --line:#d6e0d8;
-  --accent:#2d7a4c; --accent-ink:#ffffff; --accent-soft:#dcefe2;
-  --need:#d99a0b; --need-bg:#fff4d6; --need-ink:#6b4a00;
-  --danger:#c0392b; --shadow:0 1px 2px rgba(20,40,28,.06),0 4px 14px rgba(20,40,28,.06);
-  --f-display:"Unbounded","Manrope",system-ui,sans-serif;
-  --f-body:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  --r:14px;
+:root{ /* «Ценники», светлая. Тёмная — vid.js, общие темы — themes.js; шрифт и формы — vid.css */
+  --bg:#eceef1; --surface:#ffffff; --surface-2:#f4f5f7; --ink:#17181c; --muted:#575c66; --line:#d3d7dd;
+  --accent:#1b1c21; --accent-ink:#ffdc1f; --accent-soft:#ffe979;
+  --need:#e9b800; --need-bg:#fff3b5; --need-ink:#4a3900;
+  --danger:#c4152b; --shadow:0 1px 2px rgba(20,22,28,.1),0 4px 14px rgba(20,22,28,.08);
+  --f-display:"Sofia Sans Extra Condensed","Arial Narrow",sans-serif;
+  --f-body:"Sofia Sans","Segoe UI",system-ui,Roboto,sans-serif;
+  --r:8px;
 }
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-  --bg:#0f1512; --surface:#18201b; --surface-2:#1d2620; --ink:#e4ece6; --muted:#90a097; --line:#2a352e;
-  --accent:#5cbf86; --accent-ink:#0b1710; --accent-soft:#1f3a2a;
-  --need:#f0bd45; --need-bg:#352b12; --need-ink:#f6d68a;
-  --danger:#ff7b6b; --shadow:0 1px 2px rgba(0,0,0,.3); color-scheme:dark}}
-:root[data-theme="dark"]{
-  --bg:#0f1512; --surface:#18201b; --surface-2:#1d2620; --ink:#e4ece6; --muted:#90a097; --line:#2a352e;
-  --accent:#5cbf86; --accent-ink:#0b1710; --accent-soft:#1f3a2a;
-  --need:#f0bd45; --need-bg:#352b12; --need-ink:#f6d68a;
-  --danger:#ff7b6b; --shadow:0 1px 2px rgba(0,0,0,.3); color-scheme:dark}
 
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.4}
@@ -269,7 +259,7 @@ img{max-width:100%}
 
 /* Версия в справке и полоска «Есть новая версия» (поверх, ничего не сдвигает) */
 .ver{font-size:12px;opacity:.6;align-self:center}
-.upd-bar{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9999;display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:12px;background:var(--accent,#7a5cff);color:#fff;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.3);white-space:nowrap}
+.upd-bar{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:9999;display:flex;gap:10px;align-items:center;padding:8px 10px 8px 14px;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.3);white-space:nowrap}
 .upd-bar button{border:0;border-radius:8px;padding:6px 10px;font:inherit;font-weight:600;background:#fff;color:#222;cursor:pointer}
 
 /* телефон (эскиз 29.11.2026): шапка в одну строку, компактные строки, нижняя полоса в одну строку — списку больше места */

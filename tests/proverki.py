@@ -13,7 +13,6 @@ sys.stdout.reconfigure(encoding="utf-8")
 LIMIT = 240          # секунд на всё
 WAIT = 4000          # мс на одно действие
 DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
-FONTS = ("fonts.googleapis.com", "fonts.gstatic.com")
 
 try:
     from playwright.sync_api import sync_playwright, expect, Error as PWError
@@ -74,7 +73,7 @@ class App:
             u = route.request.url
             if u == base + "/test":
                 return route.fulfill(body=html, content_type="text/html; charset=utf-8")
-            if u.startswith(base) or urllib.parse.urlsplit(u).hostname in FONTS or u.startswith("data:"):
+            if u.startswith(base) or u.startswith("data:"):
                 return route.continue_()
             self.bad.append("программа полезла в сеть: " + str(urllib.parse.urlsplit(u).hostname))
             route.abort()
@@ -91,6 +90,10 @@ class App:
     def click(self, sel, **k):
         self.pause()
         (self.p.locator(sel) if isinstance(sel, str) else sel).click(**k)
+
+    def still(self):
+        """дождаться конца движения (0,3 с): места и размеры мерить, когда экран встал"""
+        self.p.evaluate("async()=>{for(let i=0;i<40&&document.getAnimations().some(x=>x.playState=='running');i++)await new Promise(r=>requestAnimationFrame(r))}")
 
     def tab(self, name):
         self.click({"buy": "#tabBuy", "cat": "#tabCat", "stock": "#tabStock"}[name])
@@ -250,6 +253,7 @@ def c2(a):
 
     def ys():
         return {n: round(a.row(n).bounding_box()["y"]) for n in ("Молоко", "Хлеб", "Яйца", "Корм сухой")}
+    a.still()
     before = ys()
     a.click(a.row("Молоко").locator(".check"))
     expect(a.row("Молоко"), "Купленное не побледнело").to_have_class(re.compile(r"\bdone\b"))
@@ -442,6 +446,7 @@ def c6(a):
            + [item("x1", long, "g2", need=True, qty=12, note="заметка", store_id="s1"), item("x2", "Корм", "g2", need=True, norm=3, stock=1)])
 
     def fits(what, root=CTRL):
+        a.still()
         a.eq(p.evaluate(FITS, root), [], what)
     for t, name in (("buy", "Купить"), ("cat", "Справочник"), ("stock", "Заначка")):
         a.step(f"«{name}» на 375 точках")
@@ -718,7 +723,10 @@ def c11(a):
             item("i4", "свечи", one_off=True, need=True, in_cart=True), item("i5", "Рис", norm=4, stock=1, need=True, in_cart=True, qty=3)])
 
     def it(n, *k):
-        return lambda: None if a.db("k_items", n) is None else tuple(a.db("k_items", n)[x] for x in k)
+        def get():
+            r = a.db("k_items", n)  # один раз: между двумя чтениями товар может исчезнуть
+            return None if r is None else tuple(r[x] for x in k)
+        return get
     a.step("поиск в «Справочнике»: раскладка, лишние пробелы, заметка, слова в любом порядке")
     a.tab("cat")
     for q, want in (("vjkjrj", ["Молоко"]), ("  зубная   паста ", ["Зубная паста"]), ("сонечко", ["Молоко"]), ("паста зубная", ["Зубная паста"])):
@@ -744,6 +752,15 @@ def c11(a):
     a.click(".toast .tact")
     a.eq(it("свечи", "need", "in_cart"), (True, True), "«Вернуть» не вернул разовый товар")
     a.eq(it("Рис", "need", "in_cart", "stock", "qty"), (True, True, 1, 3), "«Вернуть» не вернул запас и список")
+    a.step("удалила товар → «Вернуть»")
+    a.tab("cat")
+    a.click(a.row("Молоко").locator("[data-act=editItem]"))
+    a.click("#iDel")
+    a.answer("Удалить")
+    a.eq(it("Молоко", "note"), None, "Удалённый товар остался в базе")
+    a.click(".toast .tact")
+    a.eq(it("Молоко", "note", "group_id"), ("Сонечко", "g1"), "«Вернуть» не вернул удалённый товар")
+    a.see(a.row("Молоко"), 1, "Возвращённого товара нет на экране")
 
 
 def ny_day(a, iso):
@@ -875,6 +892,7 @@ def c13(a):
         a.click(f'[data-ny="sec"][data-s="{s}"]')
         if s == "m":
             a.click(p.locator('[data-ny="open"]').first)
+        a.still()
         a.eq(p.evaluate("document.documentElement.scrollWidth<=innerWidth"), True, f"Раздел {s}: страница шире экрана")
         a.eq(p.evaluate("[...document.querySelectorAll('.nysec button,.nytabs button,header button')].filter(b=>b.offsetParent&&(b.getBoundingClientRect().right>innerWidth+.5||b.getBoundingClientRect().left<-.5)).length"), 0,
              f"Раздел {s}: кнопки за краем")
@@ -1136,16 +1154,82 @@ def c17(a):
     a.see(p.locator("#email"), 0, "Вышла из аккаунта без связи")
 
 
+def c18(a):
+    p = a.p
+    a.seed([item("i%d" % n, "Товар %02d" % n, need=True) for n in range(5)])
+    pal = lambda: p.evaluate("()=>document.documentElement.dataset.palette")
+    bg = lambda s: p.evaluate("s=>getComputedStyle(document.querySelector(s)).backgroundColor", s)
+    a.step("шрифты — свои, из папки приложения")
+    a.eq(p.evaluate("async()=>{await document.fonts.ready;return [...document.fonts].filter(f=>f.status=='error').length}"), 0, "Шрифт не загрузился")
+    a.eq(p.evaluate("()=>document.fonts.check('16px \"Sofia Sans\"','Молоко')&&document.fonts.check('800 20px \"Sofia Sans Extra Condensed\"','Молоко')"), True, "Нет шрифта ценника")
+    a.step("не выбирала — светлая или тёмная вслед за телефоном")
+    a.eq((pal(), bg("header")), ("own", "rgb(255, 220, 31)"), "Светлая «Ценники»")
+    p.emulate_media(color_scheme="dark")
+    a.eq(pal, "dark", "Телефон стал тёмным, Корзинка — нет")
+    a.step("пять тем в ⚙, цвета меняются сразу, выбор помнится")
+    a.click("[data-act=settings]")
+    a.see(p.locator(".thm button"), 5, "Кружков тем должно быть пять")
+    seen = set()
+    for k in ("sage", "blue", "night", "dark", "own"):
+        a.click(f".thm [data-th={k}]")
+        a.eq(pal, k, "Тема не включилась")
+        a.eq(p.evaluate("()=>localStorage.getItem('theme:korz_theme')"), k, "Выбор темы не запомнился")
+        a.eq(p.evaluate("()=>(window.__meta||{}).korz_theme"), k, "Выбор темы не ушёл в аккаунт")
+        seen.add(p.evaluate("()=>getComputedStyle(document.body).getPropertyValue('--bg')").strip())
+    a.eq(len(seen), 5, "Темы не отличаются цветом")
+    p.emulate_media(color_scheme="light")
+    p.wait_for_timeout(200)
+    p.emulate_media(color_scheme="dark")
+    p.wait_for_timeout(200)
+    a.eq(pal(), "own", "Выбрала светлую, а телефон её сменил")
+    a.click("#modalRoot [data-close]")
+    a.see(p.locator(".modal"), 0, "Окно не ушло с экрана")
+    a.step("движение: выделение вкладки переезжает, нажатий не держит, следов не оставляет")
+    run = "()=>document.getAnimations().filter(x=>x.effect.target.classList.contains('slider')).length"
+    a.pause()
+    a.eq(p.evaluate("()=>{document.querySelector('#tabCat').click();return (" + run + ")()}"), 1, "Выделение вкладки не едет")
+    p.evaluate("()=>{for(const t of ['#tabBuy','#tabStock','#tabCat','#tabBuy'])document.querySelector(t).click()}")
+    a.eq(p.evaluate("()=>document.querySelector('#tabBuy').getAttribute('aria-pressed')"), "true", "Быстрые нажатия по вкладкам потерялись")
+    a.pause()
+    a.eq(lambda: p.evaluate("()=>document.querySelectorAll('.melt,.flying,.strike,.ov').length"), 0, "После движения остались следы")
+    a.count(5)
+    a.step("анимация в системе выключена — движения нет")
+    a.still()
+    p.emulate_media(reduced_motion="reduce")
+    a.pause()
+    a.eq(p.evaluate("()=>{document.querySelector('#tabCat').click();return document.getAnimations().length}"), 0, "Движение при выключенной анимации")
+    a.step("украшения не загрузились — список всё равно работает")
+    lost = lambda r: r.abort()
+    for f in ("motion.js", "themes.js", "vid.js"):
+        p.route("**/" + f, lost)
+    p.reload()
+    a.eq(p.evaluate("()=>document.documentElement.classList.contains('nomo')"), True, "Проба без украшений не получилась")
+    a.seed([item("i%d" % n, "Товар %02d" % n, need=True) for n in range(5)])
+    a.click("#tabBuy")
+    a.see(p.locator("#main .row"), 5, "Без украшений список не открылся")
+    a.eq(p.evaluate("()=>{const c=e=>getComputedStyle(e).backgroundColor;return c(document.querySelector('#tabBuy'))!=c(document.querySelector('#tabCat'))}"), True, "Не видно, какая вкладка открыта")
+    a.click("[data-act=settings]")
+    a.click("#modalRoot [data-close]")
+    a.see(p.locator("#modalRoot .modal"), 0, "Окно не закрылось")
+    for f in ("motion.js", "themes.js", "vid.js"):
+        p.unroute("**/" + f, lost)
+
+
 CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),
           ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667),
           ("Заначка: норма − есть", c7, 1280, 800), ("Пройтись по дому", c8, 1280, 800), ("Загрузка файла без дублей", c9, 1280, 800),
           ("Нет связи и очередь записи", c10, 1280, 800), ("Поиск и «Вернуть»", c11, 375, 667),
           ("Новый год: подарки, меню, продукты", c12, 1280, 800), ("Новый год на телефоне", c13, 375, 720),
           ("Без связи: список и отметки", c14, 375, 720), ("Без связи: ответ потерялся, база отказала", c15, 1280, 800),
-          ("Без связи: спор устройств", c16, 1280, 800), ("Без связи: Новый год и отказы", c17, 375, 720)]
+          ("Без связи: спор устройств", c16, 1280, 800), ("Без связи: Новый год и отказы", c17, 375, 720),
+          ("Вид, темы и движение", c18, 375, 720)]
 
 
 # ---------------- запуск ----------------
+class Server(http.server.ThreadingHTTPServer):
+    request_queue_size = 64  # у стандартного 5: страница просит два десятка файлов разом, лишние соединения рвались (25.12.2026)
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1187,7 +1271,7 @@ def main():
     w.start()
 
     App.docs, App.tmp = o.docs, tempfile.mkdtemp(prefix="korzinka-proverki-")  # свои файлы для загрузки — во временной папке
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=o.docs))
+    srv = Server(("127.0.0.1", 0), functools.partial(Quiet, directory=o.docs))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
     t0, bad, done = time.time(), 0, 0

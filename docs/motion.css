@@ -1,0 +1,35 @@
+/* Плавность Корзинки: код — motion.js. Само движение — только если анимация в системе включена */
+html,body{overflow-x:clip} /* экран въезжает сбоку — страница не становится шире */
+.tabs,.viewsw,.seg,.nytabs,.chips{position:relative}
+.tabs>button,.viewsw>button,.seg>button,.nytabs>button,.chips>button{position:relative;z-index:1}
+.slider{position:absolute;left:0;top:0;z-index:0;pointer-events:none;background:var(--accent)}
+.viewsw>.slider,.seg>.slider{background:var(--accent-soft)}
+.chips>.slider{background:var(--ink)}
+.viewsw button,.seg button{background:none}
+.tabs button[aria-pressed="true"],.nytabs button[aria-pressed="true"],.seg button[aria-pressed="true"],.viewsw button[aria-pressed="true"],main .chips .chip[aria-pressed="true"]{background:none}
+main .chips .chip[aria-pressed="true"]{border-color:transparent}
+.moving .list,.moving .nycard{overflow:visible}
+.strike{position:absolute;height:2px;background:var(--strike,var(--muted));transform-origin:0 0;pointer-events:none}
+.melt{overflow:hidden}
+.pic.flying{position:fixed;z-index:26;margin:0;display:grid;place-items:center;overflow:hidden;border-radius:10px;transform-origin:0 0;pointer-events:none;aspect-ratio:auto;background:var(--surface-2)}
+@media (prefers-reduced-motion:no-preference){
+  html:not(.still) :is(button,a,.btn,.row,.tile){transition:background-color .12s ease-out,border-color .12s ease-out,color .12s ease-out,box-shadow .12s ease-out,transform .14s ease-out}
+  html:not(.still) :is(header,.share){transition:background-color .2s ease-out,border-color .2s ease-out}
+  html:not(.still) :is(button,a.btn,label.btn):not(:disabled,.txt,.hit,.nyrow,.gtitle):active{transform:scale(.94);transition-duration:.06s}
+  html:not(.still) :is(.row,.tile):has(>.txt>.txt:active,>.hit:active){transform:scale(.985);transition-duration:.06s}
+}
+.still *{transition:none!important}
+@media (hover:hover){
+  .btn:not(:disabled):hover{border-color:var(--accent)}
+  .btn.pri:not(:disabled):hover{filter:brightness(1.08)}
+  .btn.ghost:hover{border-color:transparent;color:var(--ink)}
+  .chip:not([aria-pressed="true"]):hover,.check:hover{border-color:var(--accent)}
+  .row:hover .edit,.tabs button:not([aria-pressed="true"]):hover,.seg button:not([aria-pressed="true"]):hover{color:var(--ink)}
+  .tile:hover{box-shadow:var(--shadow);transform:translateY(-3px)}
+  .still .tile:hover{transform:none}
+}
+
+/* motion.js не загрузился: выделение без бегунка, просто цветом */
+.nomo .tabs>[aria-pressed="true"],.nomo .nytabs>[aria-pressed="true"]{background:var(--accent)}
+.nomo .viewsw>[aria-pressed="true"],.nomo .seg>[aria-pressed="true"]{background:var(--accent-soft)}
+.nomo main .chips>[aria-pressed="true"]{background:var(--ink)}

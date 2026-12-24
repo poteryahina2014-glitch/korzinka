@@ -3,15 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2d7a4c">
+<meta name="theme-color" content="#ffdc1f">
 <title>Корзинка</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;500;600;700&display=swap">
+<link rel="preload" href="fonts/sofia-cyr.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/sofia-xcond-cyr.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="ny.css">
+<link rel="stylesheet" href="motion.css">
+<link rel="stylesheet" href="vid.css">
+<script src="themes.js"></script>
+<script src="vid.js"></script>
 </head>
 <body>
 <header id="top" hidden>
@@ -51,6 +55,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.76.1/dist/umd/supabase.js" integrity="sha384-I0S+WEYpKLUT/t1llPKT4+JS+TvKhTBZW6gswQLnxORTICHRt89vwx5dtLl+EfeE" crossorigin="anonymous"></script>
 <script src="version.js"></script>
 <script src="config.js"></script>
+<script src="motion.js"></script>
 <script src="ny.js"></script>
 <script src="offline.js"></script>
 <script src="offline-korzinka.js"></script>

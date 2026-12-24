@@ -5,6 +5,11 @@ const main=$("#main");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls={get(k,d){try{const v=localStorage.getItem("korzinka:"+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("korzinka:"+k,JSON.stringify(v))}catch(e){}}};
 
+// украшения не догрузились (motion.js, themes.js, vid.js) — список работает без них
+if(!window.MO){const no=()=>{};window.MO={before:no,after:no,opened:no,closed:no,asked:no,toastIn:no,toastOut:el=>el.remove(),placeSliders:no};document.documentElement.classList.add("nomo")}
+if(!window.Themes)window.Themes={fromUser(){},picker:()=>"",wire(){}};
+if(!window.VID)window.VID={bar:()=>"#ffdc1f"};
+
 // обёртка offline.js: без интернета отвечает из снимка на устройстве и копит правки
 const sb=OFF.client(o=>supabase.createClient(CONFIG.url,CONFIG.key,o),Object.assign(OFF_KORZ,{uid:()=>user?user.id:null,say:t=>toast(t,4000),reload:()=>load()}));
 const COLS=["groups","items","stores"];
@@ -177,7 +182,7 @@ sb.auth.onAuthStateChange((ev,session)=>{
 function setUser(u){
   const was=user&&user.id;user=u||null;
   if(!user){tab=tab==="ny"?"buy":tab;NY.show(false);Object.keys(S.ny).forEach(k=>delete S.ny[k]);nyOk=false;loaded={groups:false,items:false,stores:false};renderLogin();return}
-  $("#top").hidden=false;
+  $("#top").hidden=false;Themes.fromUser(user);
   if(was!==user.id)setTimeout(()=>load().finally(listen),0);
 }
 
@@ -192,6 +197,7 @@ async function settingsModal(){
   const t=String((pref&&pref.korz_time)||ls.get("korzTime","10:00")).slice(0,5);
   openModal(`<h2>Настройки</h2>
     <p class="qty" style="margin:0">Вы вошли как <b>${esc(user&&user.email)}</b></p>
+    <div class="fld"><label>Тема</label><div class="thmrow">${Themes.picker()}</div></div>
     <div class="fld"><label>Уведомления на этом устройстве</label>
       ${!pushOk()?`<p class="qty" style="margin:0">Этот браузер не умеет уведомления. На телефоне откройте установленное приложение.</p>`
         :on?`<div class="abtns" style="justify-content:flex-start"><button class="btn" id="pTest">Прислать проверочное</button><button class="btn" id="pOff">Выключить</button></div>`
@@ -203,6 +209,7 @@ async function settingsModal(){
 </div>
     <div class="mact"><button class="btn danger left" id="out">Выйти из аккаунта</button><button class="btn pri" data-close>Готово</button></div>`,m=>{
     const q=s=>m.querySelector(s);
+    Themes.wire(m,sb,()=>toast("Не удалось сохранить тему в аккаунте: нет связи. На этом устройстве она останется",5000));
     if(q("#nyOpen"))q("#nyOpen").onclick=()=>{closeModal();$("#tabNy").click()};
     if(q("#pOn"))q("#pOn").onclick=pushOn;
     if(q("#pOff"))q("#pOff").onclick=pushOff;
@@ -431,6 +438,7 @@ function render(){
     .map(x=>({id:x.id,v:x.value,f:x===document.activeElement}));
   // недописанное ждёт, пока поле снова появится: ушла на другую вкладку, свернула блюдо
   typed.forEach(t=>{if(/^(quickName$|ny-)/.test(t.id))t.v?drafts.set(t.id,t.v):drafts.delete(t.id)});
+  const mc={screen:au?"audit":tab,view,groupBy,typing:document.activeElement===$("#q")},mw=MO.before(main,mc); // плавность — motion.js
   main.innerHTML=(au?renderAudit():tab==="buy"?renderBuy():tab==="cat"?renderCat():tab==="ny"?NY.html():renderStock());
   typed.forEach(t=>{
     const x=document.getElementById(t.id);if(!x)return;
@@ -440,6 +448,7 @@ function render(){
   drafts.forEach((v,id)=>{const x=document.getElementById(id);if(x&&!x.value)x.value=v});
   if(au)auditArrow();
   chipPlace();
+  MO.after(main,mw,mc);
 }
 
 /* ---------- audit: go through items one by one, «есть» / «нет» ---------- */
@@ -821,6 +830,7 @@ const HELP=[
   ["🎄 Новый год","Кнопка 🎄 вверху видна с 1 декабря по 15 января, в остальное время — в ⚙. «Подарки»: впиши, кому, и под именем — подарки; отметка по нажатию меняется: Идея → Куплено → Упаковано. Нажми на имя или подарок, чтобы изменить или удалить. «Меню»: впиши блюдо и его продукты (можно сразу несколько через запятую). «Продукты» собираются из меню сами, без повторов: нажми на то, что есть дома, остальное кнопкой внизу уйдёт в «Купить». Чего нет в «Справочнике», добавится разово и после покупки пропадёт. Нажать на отправленное ещё раз — вернуть в «надо купить». Удалила блюдо — то, что уже ушло в «Купить», там останется. Каждый год хранится отдельно: стрелки ‹ › у года; в новом году людей и меню можно взять из прошлого одной кнопкой, подарки будут пустые."],
   ["Несохранённое","Закрываешь окно с изменениями (Esc, ✎ у другого товара, на телефоне — нажатие мимо окна) — спрошу: сохранить, не сохранять или остаться. «Отмена» закрывает без вопроса. Если товар с таким же названием уже есть, предупрежу."],
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
+  ["Темы","⚙ → «Тема»: светлая и тёмная Корзинки и три общие с другими приложениями — Шалфей, Синяя, Фиолетовая ночь. Пока не выбрала сама, Корзинка светлая или тёмная вслед за телефоном. Выбор запоминается в аккаунте: на телефоне и компьютере тема одна. Страничка 🎄 всегда в своих цветах."],
   ["Уведомления","⚙ → уведомления на этом устройстве: раз в день, если пора пересчитать что-то в Заначке. Ещё — «Есть неотправленные покупки», если Корзинку закрыли раньше, чем всё ушло. Аккаунт тот же, что в «Задачах»."],
   ["Без интернета","Корзинка открывается и без связи: показывает то, что загрузила в последний раз. Товары, группы, магазины и «Новый год» можно добавлять, менять, отмечать и удалять — всё хранится на устройстве и уйдёт само, когда появится связь; если Корзинка закрыта — придёт уведомление «Есть неотправленные покупки» (если уведомления разрешены: ⚙), открой её. Внизу видно «Нет связи» и сколько изменений ждёт отправки; нажать на пометку — проверить связь сразу. Если одно и то же поправили на двух устройствах, остаётся более новая правка. Настройки, уведомления и загрузка из файла — только с интернетом."],
   ["Загрузка из файла","⚙ → загрузить из файла. Группы и магазины с теми же названиями не задвоятся, а товары, которые уже есть, пропустятся."],
@@ -832,6 +842,7 @@ function openHelp(){openModal(`<h2>Справка</h2><div class="help">${HELP.m
 function openModal(html,init,panel){
   const root=$("#modalRoot");
   if(onClose){const f=onClose;onClose=null;f()}
+  const again=!!root.firstChild;
   root.innerHTML=`<div class="ov${panel?" panel":""}"><div class="modal" role="dialog" aria-modal="${!panel}">${html}</div></div>`;
   const ov=root.firstChild,m=ov.firstChild;
   ov.addEventListener("click",e=>{if(e.target.closest("[data-close]"))closeModal();else if(e.target===ov)guard(closeModal)});
@@ -842,6 +853,7 @@ function openModal(html,init,panel){
     const snap=()=>JSON.stringify([[...m.querySelectorAll("input:not([type=file]),select,textarea")].map(x=>x.type==="checkbox"?x.checked:x.value),m.extra?m.extra():""]);
     const s0=snap();m.isDirty=()=>snap()!==s0;
   }
+  MO.opened(ov,m,again);
   return m;
 }
 // форма окна: Enter, кнопка и «Сохранить» из вопроса идут одним путём; fn вернула false — не сохранено
@@ -875,7 +887,7 @@ function ask(text,btns){return new Promise(res=>{
     close(btn?btn.v:null);
   });
   document.addEventListener("keydown",key,true);
-  document.body.appendChild(el);
+  document.body.appendChild(el);MO.asked(el);
   el.querySelector(".btn:not(.danger)").focus();
 })}
 const SAVE_ASK=[{v:"no",label:"Не сохранять",cls:"danger"},{v:null,label:"Остаться"},{v:"yes",label:"Сохранить",cls:"pri"}];
@@ -891,7 +903,7 @@ async function guard(then){
 const openPanel=(html,init)=>openModal(html,init,true);
 function escClose(e){if(e.key==="Escape")guard(closeModal)}
 let onClose=null;
-function closeModal(){if($("#modalRoot").firstChild)shifted();$("#modalRoot").innerHTML="";document.body.classList.remove("panel-open");document.removeEventListener("keydown",escClose);if(onClose){const f=onClose;onClose=null;f()}}
+function closeModal(){if($("#modalRoot").firstChild)shifted();MO.closed($("#modalRoot").firstChild);$("#modalRoot").innerHTML="";document.body.classList.remove("panel-open");document.removeEventListener("keydown",escClose);if(onClose){const f=onClose;onClose=null;f()}}
 
 function emojiPicker(cur){return `<div class="emojis">${EMOJIS.map(x=>`<button type="button" data-em="${x}" aria-pressed="${x===cur}">${x}</button>`).join("")}</div>`}
 function wireEmoji(m,input){
@@ -986,9 +998,9 @@ function itemModal(id,gidDefault,normDefault){
     const delB=m.querySelector("#iDel");
     if(delB){delB.onclick=async()=>{
       if(!await confirmDel(`Удалить «${it.name}»?`))return;
-      committed=true;image="";
+      committed=true;
       if(startImage&&assets)assets.delete(startImage).catch(()=>{});
-      closeModal();del("items",id);toast("Товар удалён");
+      closeModal();const back=snapshot([id]);del("items",id);toast("Товар удалён",6000,{label:"Вернуть",fn:back});
     }}
   });
 }
@@ -1053,11 +1065,11 @@ addEventListener("resize",chipPlace);
 let tt=null;
 // act — кнопка в сообщении ({label, fn}), например «Вернуть». Сообщение нажатий не ловит (кроме своей кнопки):
 // под ним остаются рабочими − / + / ✎ строки; над полосой «Отправить список» — по её настоящей высоте
-function toast(msg,ms,act){let el=$(".toast");if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}
+function toast(msg,ms,act){let el=$(".toast");const fresh=!el;if(!el){el=document.createElement("div");el.className="toast";el.setAttribute("role","status");document.body.appendChild(el)}
   el.textContent=msg;
-  if(act){const b=document.createElement("button");b.type="button";b.className="tact";b.textContent=act.label;b.onclick=()=>{clearTimeout(tt);el.remove();act.fn()};el.append(b)}
+  if(act){const b=document.createElement("button");b.type="button";b.className="tact";b.textContent=act.label;b.onclick=()=>{clearTimeout(tt);MO.toastOut(el);act.fn()};el.append(b)}
   toastPlace();
-  clearTimeout(tt);tt=setTimeout(()=>el.remove(),ms||(/^Не удалось/.test(msg)?7000:2200))}
+  clearTimeout(tt);MO.toastIn(el,fresh);tt=setTimeout(()=>MO.toastOut(el),ms||(/^Не удалось/.test(msg)?7000:2200))}
 
 NY.init({S,main,esc,render,put,patch,del,newId,nameKey,sameName,allItems,snapshot,markNeed,toast,shifted,guard,openPanel,closeModal,wireForm,wireEmoji,confirmDel});
 if(OFF.savedUser())setUser(OFF.savedUser()); // не ждать, пока supabase полминуты пробует обновить вход без связи
