@@ -55,6 +55,7 @@ BREAKS = [
     ("Р11", "без связи весь список пропадает, «База ещё не готова» (ревизия 10.11, нашла и проверка 10)", [(A,
         'if(loaded.items){if(!$(".toast"))', 'if(false){if(!$(".toast"))')]),
     ("Р12", "без связи при первой загрузке — совет запускать SQL", [
+        (A, 'n<4&&user&&!OFF.off;n++', 'n<4&&user;n++'),
         (A, 'if(OFF.off)break;', ''),
         (A, 'main.innerHTML=noTable(e)?', 'main.innerHTML=true?')]),
     ("Н9", "Заначка: в список вся норма, а не норма − есть", [(A, 'qty:low?+it.norm-v:null', 'qty:low?+it.norm:null')]),
