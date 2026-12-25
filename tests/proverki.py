@@ -1271,6 +1271,21 @@ def c18(a):
     a.eq(pal(), "own", "Выбрала светлую, а телефон её сменил")
     a.click("#modalRoot [data-close]")
     a.see(p.locator(".modal"), 0, "Окно не ушло с экрана")
+    a.step("галочка «куплено» на плитке читается во всех темах, не бледнеет")
+    a.click(".vsw2 [data-view=tiles]")
+    a.click(p.locator("#main .tile .pic").first)
+    MARK = """()=>{const h=document.querySelector('.tile.done .hit'),s=getComputedStyle(h,'::after');
+      const L=c=>{const v=c.match(/[\\d.]+/g).slice(0,3).map(x=>x/255).map(x=>x<=.03928?x/12.92:((x+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+      const a=L(s.color),b=L(s.backgroundColor);let o=+s.opacity;for(let e=h;e;e=e.parentElement)o*=getComputedStyle(e).opacity;
+      return s.content.includes('✓')&&o===1&&(Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5}"""
+    for k in ("sage", "blue", "night", "dark", "own"):
+        p.evaluate("k=>Themes.apply(k)", k)
+        a.still()
+        a.eq(p.evaluate(MARK), True, f"Галочка на плитке бледная ({k})")
+    a.click(p.locator("#main .tile.done .pic").first)
+    a.see(p.locator("#main .tile.done"), 0, "Галочка на плитке не снимается")
+    a.click(".vsw2 [data-view=list]")
+    a.still()
     a.step("движение: выделение вкладки переезжает, нажатий не держит, следов не оставляет")
     run = "()=>document.getAnimations().filter(x=>x.effect.target.classList.contains('slider')).length"
     a.pause()
