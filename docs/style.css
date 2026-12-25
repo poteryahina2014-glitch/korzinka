@@ -288,6 +288,7 @@ img{max-width:100%}
   #quick select{flex:0 0 64px;padding:8px 4px}
   #quick .btn{padding:8px 14px}
   .group{gap:5px}
+  .ghead .btn.ghost{font-size:22px;line-height:1;padding:3px 14px 5px;color:var(--ink)}
   .gtitle{font-size:13.5px;gap:6px}
   .gtitle .em{font-size:15px}
   .row{gap:8px;padding:6px 8px;min-height:50px}

@@ -368,6 +368,7 @@ function snapshot(ids){
   const was=ids.filter(id=>S.items[id]).map(id=>[id,{...S.items[id]}]);
   return ()=>was.forEach(([id,v])=>S.items[id]?patch("items",id,v):put("items",id,v));
 }
+const cut=s=>s.length>32?s.slice(0,31).trimEnd()+"…":s; // название в сообщении — в одну-две строки
 // убрать из списка; разовый товар нигде, кроме списка, не виден — удаляется, как после покупки
 function unneed(id){
   if(S.items[id].oneOff)return del("items",id);
@@ -674,12 +675,12 @@ function metaHtml(it){
 function groupHtml(b,its,ctx){
   const key=ctx+":"+b.key,closed=b.kind!=="none"&&collapsed.has(key);
   const needN=its.filter(i=>i.need).length;
-  const count=ctx==="cat"?`${its.length}${needN?` · нужно ${needN}`:""}`:`${its.filter(i=>!i.inCart).length}`;
+  const count=ctx==="cat"?`${its.length}${needN&&!phone()?` · нужно ${needN}`:""}`:`${its.filter(i=>!i.inCart).length}`;
   let h=`<section class="group${closed?" closed":""}">`;
   if(b.kind!=="none")h+=`<div class="ghead">
     <button class="gtitle" data-act="fold" data-key="${esc(key)}" aria-expanded="${!closed}"><span class="chev">▼</span><span class="em">${esc(b.emoji||"")}</span>${esc(b.name)} <span class="gcount">${count}</span></button>
     ${b.kind==="store"&&b.url?`<a class="slink" href="${esc(b.url)}" target="_blank" rel="noopener">сайт ↗</a>`:""}
-    ${ctx==="cat"&&b.kind==="cat"&&b.id?`<button class="btn ghost" data-act="addItem" data-g="${esc(b.id)}">+ Товар</button><button class="edit" data-act="editGroup" data-g="${esc(b.id)}" aria-label="Изменить группу">${editSvg}</button>`:""}
+    ${ctx==="cat"&&b.kind==="cat"&&b.id?`<button class="btn ghost" data-act="addItem" data-g="${esc(b.id)}" aria-label="Товар в группу «${esc(b.name)}»">${phone()?"+":"+ Товар"}</button><button class="edit" data-act="editGroup" data-g="${esc(b.id)}" aria-label="Изменить группу">${editSvg}</button>`:""}
   </div>`;
   h+=`<div class="gbody">`;
   if(view==="list"){
@@ -717,9 +718,14 @@ document.addEventListener("click",e=>{
   if((near&&now-movedAt<800)||now-movedAll<350){e.stopPropagation();e.preventDefault();return}
   clickX=e.clientX;clickY=e.clientY;
 },true);
+const places={}; // вкладка → где остановилась в списке
 document.addEventListener("click",e=>{
   const t=e.target.closest("[data-tab],[data-view],[data-act]");if(!t)return;
-  if(t.dataset.tab){if(audit)audit.on=false;settle();tab=t.dataset.tab;ls.set("tab",tab);render();window.scrollTo(0,0);return}
+  if(t.dataset.tab){
+    // у каждой вкладки своё место в списке; нажала на открытую — к началу
+    const inAudit=audit&&audit.on;if(!inAudit)places[tab]=scrollY;
+    const y=t.dataset.tab===tab&&!inAudit?0:places[t.dataset.tab]||0;
+    if(audit)audit.on=false;settle();tab=t.dataset.tab;ls.set("tab",tab);render();window.scrollTo(0,y);return}
   if(t.dataset.view){view=t.dataset.view;ls.set("view",view);render();return}
   const a=t.dataset.act,id=t.dataset.id;
   const it0=S.items[id];
@@ -824,7 +830,7 @@ if(navigator.share){$("#btnShare").hidden=false;$("#btnShare").addEventListener(
 /* ---------- справка: все пояснения — здесь, а не на экране ---------- */
 const HELP=[
   ["Купить","Когда что-то закончится, отметь это в «Справочнике» — товар сразу попадёт сюда. Список того, что надо купить, по группам или магазинам (переключатель вверху: «Категории», «Магазины», «Без групп»). Купила — отметь ✓: товар бледнеет, а вниз группы уходит, когда сменишь вкладку, магазин или группировку. «Убрать купленное» убирает отмеченное из списка и сбрасывает количество; выбран магазин — только то, что под ним видно. Числа на вкладке и у магазинов — сколько осталось купить. Кнопки − и + — сколько купить; − на единице убирает товар из списка. Убрала по ошибке — «Вернуть» в сообщении внизу (и после «Убрать купленное» тоже), пока оно видно. «Добавить разово» — для того, чего нет в справочнике (например, «свечи для торта»): после покупки исчезнет совсем. Вверху справа — вид: списком или плитками (нажатие по плитке — то же, что ✓). Внизу — отправить список: скопировать, в Telegram или WhatsApp. На телефоне внизу же «Убрать купленное», вид ≡/▦ — в строке «Категории / Магазины», «✓ Пройтись по дому» — первой кнопкой в строке магазинов, а напоминание «Пересчитать» — одной строкой (нажми — откроется Заначка)."],
-  ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары — вернуть нельзя. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ищет по названию и заметке, слова — в любом порядке, понимает и английскую раскладку («vjkjrj» — «молоко»). Ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
+  ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары; удалила по ошибке (группу или товар) — «Вернуть» в сообщении внизу, пока оно видно. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ищет по названию и заметке, слова — в любом порядке, понимает и английскую раскладку («vjkjrj» — «молоко»). Ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
   ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт; у товара Заначки «Есть» значит «запас полный»: запас станет равен норме. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Ошиблась ответом — «Вернуть» в сообщении внизу, пока оно видно: список и запасы станут как до проверки. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
   ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. «Убрать купленное» прибавит купленное к запасу; если запас ещё не считали («?»), он так и останется несчитанным. «Проверять раз в, дней» — как часто напоминать пересчитать."],
   ["🎄 Новый год","Кнопка 🎄 вверху видна с 1 декабря по 15 января, в остальное время — в ⚙. «Подарки»: впиши, кому, и под именем — подарки; отметка по нажатию меняется: Идея → Куплено → Упаковано. Нажми на имя или подарок, чтобы изменить или удалить. «Меню»: впиши блюдо и его продукты (можно сразу несколько через запятую). «Продукты» собираются из меню сами, без повторов: нажми на то, что есть дома, остальное кнопкой внизу уйдёт в «Купить». Чего нет в «Справочнике», добавится разово и после покупки пропадёт. Нажать на отправленное ещё раз — вернуть в «надо купить». Удалила блюдо — то, что уже ушло в «Купить», там останется. Каждый год хранится отдельно: стрелки ‹ › у года; в новом году людей и меню можно взять из прошлого одной кнопкой, подарки будут пустые."],
@@ -911,6 +917,11 @@ function wireEmoji(m,input){
   m.querySelector(".emojis").addEventListener("click",e=>{const b=e.target.closest("[data-em]");if(!b)return;input.value=b.dataset.em;input.dispatchEvent(new Event("input"));m.querySelectorAll(".emojis button").forEach(x=>x.setAttribute("aria-pressed",x===b))});
 }
 
+// новая группа встаёт в самый низ — показать её
+function showGroup(id){
+  const b=$(`#main .gtitle[data-key="cat:g:${id}"]`);
+  if(b)b.closest(".group").scrollIntoView({block:"center",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
+}
 function groupModal(gid){
   const g=gid?S.groups[gid]:{name:"",emoji:"🛒"};
   openPanel(`<h2>${gid?"Группа":"Новая группа"}</h2>
@@ -925,7 +936,7 @@ function groupModal(gid){
     wireForm(m,m.querySelector("#gf"),m.querySelector("#gName"),name=>{
       const emoji=m.querySelector("#gEm").value.trim();
       if(gid)patch("groups",gid,{name,emoji});
-      else{const max=Math.max(0,...Object.values(S.groups).map(x=>x.order||0));put("groups",newId(),{name,emoji,order:max+1})}
+      else{const max=Math.max(0,...Object.values(S.groups).map(x=>x.order||0));const nid=newId();put("groups",nid,{name,emoji,order:max+1});closeModal();showGroup(nid);return}
       closeModal();
     });
     if(gid){
@@ -940,10 +951,12 @@ function groupModal(gid){
       m.querySelector("#gDown").onclick=()=>move(1);
       m.querySelector("#gDel").onclick=async()=>{
         if(!await confirmDel(`Удалить группу «${g.name}»${itemsOf(gid).length?` и её товары (${itemsOf(gid).length})`:""}?`))return;
-        const its=itemsOf(gid);
+        const its=itemsOf(gid),was={...S.groups[gid]},back=snapshot(its.map(it=>it.id));
         closeModal();
         its.forEach(it=>del("items",it.id));
-        await del("groups",gid);toast("Группа удалена");
+        del("groups",gid);
+        // сначала группа, потом товары: база не берёт товар с группой, которой нет
+        toast("Удалено: "+cut(g.name),6000,{label:"Вернуть",fn:()=>{if(!S.groups[gid])put("groups",gid,was);back()}});
       };
     }
   });
@@ -1001,7 +1014,7 @@ function itemModal(id,gidDefault,normDefault){
       if(!await confirmDel(`Удалить «${it.name}»?`))return;
       committed=true;
       if(startImage&&assets)assets.delete(startImage).catch(()=>{});
-      closeModal();const back=snapshot([id]);del("items",id);toast("Товар удалён",6000,{label:"Вернуть",fn:back});
+      closeModal();const back=snapshot([id]);del("items",id);toast("Удалено: "+cut(it.name),6000,{label:"Вернуть",fn:back});
     }}
   });
 }
