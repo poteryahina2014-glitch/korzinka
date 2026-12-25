@@ -853,7 +853,8 @@ function openModal(html,init,panel){
     const snap=()=>JSON.stringify([[...m.querySelectorAll("input:not([type=file]),select,textarea")].map(x=>x.type==="checkbox"?x.checked:x.value),m.extra?m.extra():""]);
     const s0=snap();m.isDirty=()=>snap()!==s0;
   }
-  MO.opened(ov,m,again);
+  if(!again)shifted(); // второе нажатие двойного не закроет окно и не нажмёт в нём ничего, пока оно выезжает
+  MO.opened(ov,m,again);toastPlace();
   return m;
 }
 // форма окна: Enter, кнопка и «Сохранить» из вопроса идут одним путём; fn вернула false — не сохранено
@@ -903,7 +904,7 @@ async function guard(then){
 const openPanel=(html,init)=>openModal(html,init,true);
 function escClose(e){if(e.key==="Escape")guard(closeModal)}
 let onClose=null;
-function closeModal(){if($("#modalRoot").firstChild)shifted();MO.closed($("#modalRoot").firstChild);$("#modalRoot").innerHTML="";document.body.classList.remove("panel-open");document.removeEventListener("keydown",escClose);if(onClose){const f=onClose;onClose=null;f()}}
+function closeModal(){if($("#modalRoot").firstChild)shifted();MO.closed($("#modalRoot").firstChild);$("#modalRoot").innerHTML="";document.body.classList.remove("panel-open");document.removeEventListener("keydown",escClose);toastPlace();if(onClose){const f=onClose;onClose=null;f()}}
 
 function emojiPicker(cur){return `<div class="emojis">${EMOJIS.map(x=>`<button type="button" data-em="${x}" aria-pressed="${x===cur}">${x}</button>`).join("")}</div>`}
 function wireEmoji(m,input){
@@ -1060,7 +1061,11 @@ function chipPlace(){const sh=$("#share"),ab=$(".abar")||$(".nygo"),h=sh.hidden?
 function toastPlace(){const el=$(".toast");if(!el)return;const sh=$("#share"),ab=$(".abar")||$(".nygo"),r=ab&&ab.getBoundingClientRect(),chip=$("#net-chip");
   let h=!sh.hidden?sh.offsetHeight:r&&r.height&&innerHeight-r.bottom<72?Math.max(0,innerHeight-r.top):0;
   if(chip)h=Math.max(h,parseFloat(document.body.style.getPropertyValue("--chip"))||0)+32;
-  el.style.bottom=h?h+10+"px":""}
+  el.style.bottom=h?h+10+"px":"";
+  // открыто окно — не на его кнопках. Место окна — без движения (offset*): пока оно выезжает, прямоугольник ещё чужой
+  const m=$("#modalRoot .modal"),act=m&&m.querySelector(".mact");if(!act)return;
+  const t=el.getBoundingClientRect(),bot=m.offsetTop+m.offsetHeight,top=bot-act.offsetHeight;
+  if(t.right>m.offsetLeft&&t.left<m.offsetLeft+m.offsetWidth&&t.bottom>top-12&&t.top<bot+12)el.style.bottom=innerHeight-top+10+"px"}
 addEventListener("resize",chipPlace);
 let tt=null;
 // act — кнопка в сообщении ({label, fn}), например «Вернуть». Сообщение нажатий не ловит (кроме своей кнопки):

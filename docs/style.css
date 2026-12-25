@@ -269,6 +269,7 @@ img{max-width:100%}
 .chip.walk.on{background:var(--accent);color:var(--accent-ink)}
 @media (max-width:599.98px){
   .hrow{flex-wrap:nowrap;gap:2px;padding-block:9px}
+  html:has(#modalRoot .ov,.ask){overflow:hidden} /* открыто окно — список под ним пальцем не уезжает */
   .brand,header .viewsw{display:none}
   .tabs{flex:1;min-width:0;gap:2px}
   .tabs button{flex:1 1 auto;justify-content:center;padding:7px 3px;font-size:14px;gap:3px}

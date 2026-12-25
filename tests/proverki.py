@@ -480,6 +480,26 @@ def c6(a):
         expect(p.locator("#modalRoot h2"), "Окно не открылось").to_have_text(act)
         fits(f"Окно «{act}»", "#modalRoot button,#modalRoot input,#modalRoot summary")
         a.click("#modalRoot .mact [data-close]")
+    a.step("под открытым окном список пальцем не уезжает, без окна — едет")
+    cdp = a.ctx.new_cdp_session(p)
+
+    def swipe():
+        """провести пальцем вверх по середине экрана; на сколько уехала страница"""
+        y0 = p.evaluate("scrollY")
+        cdp.send("Input.dispatchTouchEvent", dict(type="touchStart", touchPoints=[dict(x=187, y=400)]))
+        for k in range(1, 15):
+            cdp.send("Input.dispatchTouchEvent", dict(type="touchMove", touchPoints=[dict(x=187, y=400 - k * 10)]))
+            p.wait_for_timeout(16)
+        cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+        p.wait_for_timeout(300)
+        return round(p.evaluate("scrollY") - y0)
+    p.evaluate("scrollTo(0,0)")
+    a.click("[data-act=settings]")
+    a.still()
+    a.eq(swipe(), 0, "Под окном уехал список")
+    a.click("#modalRoot .mact [data-close]")
+    a.still()
+    a.eq(swipe() > 50, True, "Список пальцем не листается")
     a.step("пальцем: + и ✓")
     a.pause()
     a.row("Товар 03").locator("[data-d='1']").tap()
@@ -761,6 +781,33 @@ def c11(a):
     a.click(".toast .tact")
     a.eq(it("Молоко", "note", "group_id"), ("Сонечко", "g1"), "«Вернуть» не вернул удалённый товар")
     a.see(a.row("Молоко"), 1, "Возвращённого товара нет на экране")
+    a.step("сообщение не ложится на кнопки открытого окна, окно закрыли — возвращается вниз")
+    over = ("()=>{const t=document.querySelector('.toast').getBoundingClientRect();return [...document.querySelectorAll('#modalRoot .mact button')].filter(b=>{"
+            "const q=b.getBoundingClientRect();return q.right>t.left&&q.left<t.right&&q.bottom>t.top&&q.top<t.bottom}).map(b=>b.textContent.trim())}")
+    low = "()=>Math.round(innerHeight-document.querySelector('.toast').getBoundingClientRect().bottom)"
+    a.click(a.row("Молоко").locator("[data-act=editItem]"))
+    a.click("#iDel")
+    a.answer("Удалить")
+    a.still()
+    was = p.evaluate(low)
+    a.click(a.row("Зубная паста").locator("[data-act=editItem]"))
+    a.still()
+    a.eq(p.evaluate(over), [], "Сообщение закрыло кнопки окна товара")
+    a.click("#modalRoot .mact [data-close]")
+    a.still()
+    a.eq(p.evaluate(low), was, "Сообщение не вернулось на место")
+    a.click("[data-act=help]")
+    a.still()
+    a.eq(p.evaluate(over), [], "Сообщение закрыло кнопки справки")
+    a.click("#modalRoot .mact [data-close]")
+    a.step("двойное нажатие открывает окно и ничего в нём не нажимает")
+    for sel in ("[data-act=addGroup]", "[data-act=stores]", "[data-act=settings]", "[data-act=help]"):
+        a.pause()
+        p.locator(sel).first.dblclick()
+        a.still()
+        a.see(p.locator("#modalRoot .modal"), 1, f"Двойное нажатие закрыло окно ({sel})")
+        a.click("#modalRoot .mact [data-close]")
+        a.see(p.locator("#modalRoot .modal"), 0, "Окно не закрылось")
 
 
 def ny_day(a, iso):
