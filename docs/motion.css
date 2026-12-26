@@ -17,6 +17,9 @@ main .chips .chip[aria-pressed="true"]{border-color:transparent}
   html:not(.still) :is(header,.share){transition:background-color .2s ease-out,border-color .2s ease-out}
   html:not(.still) :is(button,a.btn,label.btn):not(:disabled,.txt,.hit,.nyrow,.gtitle):active{transform:scale(.94);transition-duration:.06s}
   html:not(.still) :is(.row,.tile):has(>.txt>.txt:active,>.hit:active){transform:scale(.985);transition-duration:.06s}
+  /* сжалось — нажатие у самого края всё равно его; ::before, потому что ::after занят у переключателя и галочки */
+  html:not(.still) :is(button,a.btn,label.btn):not(:disabled,.txt,.hit,.nyrow,.gtitle):active::before{content:"";position:absolute;inset:calc(-4% - 3px)}
+  html:not(.still) :is(.row>.txt>.txt,.tile>.hit):active::before{content:"";position:absolute;inset:calc(-1% - 1px)}
 }
 .still *{transition:none!important}
 @media (hover:hover){
