@@ -21,7 +21,7 @@ const OFF_KORZ = (() => {
     for (const [k, x] of M) if (!T.has(k) && !(B.has(k) && eq(x, B.get(k)))) out.push(x); // добавили или поправили здесь
     return out;
   };
-  const list = three(x => (x && typeof x === 'object' ? 'g:' + x.n : 's:' + x)); // подарки {n, s} или названия продуктов
+  const list = three(x => (x && typeof x === 'object' ? 'g:' + x.n : 's:' + KOL.parse(x).n)); // продукт с количеством — та же строка // подарки {n, s} или названия продуктов
   const dates = three(String);
   const write = ['insert', 'update', 'delete'];
   return {

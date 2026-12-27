@@ -70,6 +70,8 @@ function put(col,id,data){
 }
 function patch(col,id,p){
   const cur=S[col][id];if(!cur)return Promise.resolve();
+  // ушёл из списка или только встал в него — прежнее количество с 🎄 уже ни при чём
+  if(col==="items"&&"need" in p&&!("note" in p)&&!(p.need&&cur.need)&&KOL.amt(cur))p={...p,note:KOL.own(cur.note)};
   S[col][id]=Object.assign({},cur,p);render();
   return sb.from(TBL[col]).update(toRow(col,p)).eq("id",id).then(done).catch(fail);
 }
@@ -353,8 +355,12 @@ function buckets(its){
 }
 // how many units to buy (no fixed unit: packs, kg, bottles — whatever fits the item)
 const qtyOf=it=>Math.max(1,Math.round(+it.qty||1));
+// количество с 🎄 («300 г»): вместо счётчика; у товара со своим счётом (− 2 +, Заначка) — рядом, в подписи
+const amtOf=it=>KOL.on()&&it.need?KOL.amt(it):"";
+const amtOnly=it=>qtyOf(it)===1&&!(+it.norm>0)?amtOf(it):"";
 function qtyHtml(it){
-  const q=qtyOf(it),id=esc(it.id);
+  const q=qtyOf(it),id=esc(it.id),am=amtOnly(it);
+  if(am)return `<div class="stepper qst"><button class="btn" data-act="qty" data-id="${id}" data-d="-1" aria-label="Убрать из списка">−</button><span class="qn amt" aria-label="Сколько купить">${esc(am)}</span></div>`;
   return `<div class="stepper qst"><button class="btn" data-act="qty" data-id="${id}" data-d="-1" aria-label="${q>1?"Меньше":"Убрать из списка"}">−</button><span class="qn" aria-label="Сколько купить">${q}</span><button class="btn" data-act="qty" data-id="${id}" data-d="1" aria-label="Больше">+</button></div>`;
 }
 function setQty(id,d){
@@ -379,7 +385,7 @@ function buyText(){
   buckets(allItems().filter(it=>it.need&&!it.inCart&&inFilter(it))).forEach(b=>{
     if(!b.items.length)return;
     if(b.kind!=="none"){if(lines.length)lines.push("");lines.push((b.emoji?b.emoji+" ":"")+b.name+":")}
-    b.items.forEach(it=>lines.push("• "+it.name+(qtyOf(it)>1?" × "+qtyOf(it):"")+(it.note?" ("+it.note+")":"")));
+    b.items.forEach(it=>lines.push("• "+it.name+(qtyOf(it)>1?" × "+qtyOf(it):"")+(amtOf(it)?" — "+amtOf(it):"")+(KOL.own(it.note)?" ("+KOL.own(it.note)+")":"")));
   });
   const st=S.stores[storeFilter];
   const head=st?`Купить в ${st.name}:`:storeFilter==="none"?"Купить (где угодно):":"Купить:";
@@ -435,6 +441,7 @@ function render(){
   $("#btnFinish").hidden=!phone();$("#btnFinish").disabled=!needAll.some(i=>i.inCart&&inFilter(i));
   // don't wipe a stock count the user is typing when a live update arrives
   if(document.activeElement&&document.activeElement.classList.contains("stock-in"))return;
+  if(ny&&NY.typing()){NY.side();return}
   const typed=["quickName","saItem","saNorm","saEvery",...[...main.querySelectorAll("[id^=ny-]")].map(x=>x.id)].map(k=>document.getElementById(k)).filter(Boolean)
     .map(x=>({id:x.id,v:x.value,f:x===document.activeElement}));
   // недописанное ждёт, пока поле снова появится: ушла на другую вкладку, свернула блюдо
@@ -497,7 +504,7 @@ function renderAudit(){
   ids.forEach(id=>{const it=S.items[id],a=audit.ans[id];
     const gid=S.groups[it.groupId]?it.groupId:"";
     if(gid!==last){last=gid;const g=S.groups[gid];h+=`<div class="row asec">${g?esc((g.emoji||"")+" "+g.name):"Без группы"}</div>`}
-    h+=`<div class="row arow${a===true?" a-yes":a===false?" a-no":""}${id===cur?" cur":""}" data-aid="${esc(id)}">${picHtml(it)}<div class="txt"><span class="nm">${esc(it.name)}</span>${it.note?`<span class="note-t">${esc(it.note)}</span>`:""}</div>
+    h+=`<div class="row arow${a===true?" a-yes":a===false?" a-no":""}${id===cur?" cur":""}" data-aid="${esc(id)}">${picHtml(it)}<div class="txt"><span class="nm">${esc(it.name)}</span>${KOL.own(it.note)?`<span class="note-t">${esc(KOL.own(it.note))}</span>`:""}</div>
       <div class="ayn"><button class="btn yes${a===true?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="1" aria-pressed="${a===true}" aria-label="Есть">✓</button><button class="btn no${a===false?" on":""}" data-act="auditAns" data-id="${esc(id)}" data-v="0" aria-pressed="${a===false}" aria-label="Нет">✕</button></div></div>`;
   });
   h+=`</div>`;
@@ -670,7 +677,8 @@ function metaHtml(it){
   const st=S.stores[it.storeId],u=safeUrl(searchUrl(st,it.name));
   const parts=[];
   if(st)parts.push(u?`<a class="slink" href="${esc(u)}" target="_blank" rel="noopener" title="Найти на сайте">${esc(st.emoji||"")} ${esc(st.name)} ↗</a>`:`<span>${esc(st.emoji||"")} ${esc(st.name)}</span>`);
-  return (it.note?`<span class="note-t">${esc(it.note)}</span>`:"")+(parts.length?`<span class="meta">${parts.join("")}</span>`:"");
+  const nt=[KOL.own(it.note),!amtOnly(it)&&amtOf(it)&&"🎄 "+amtOf(it)].filter(Boolean).join(" · ");
+  return (nt?`<span class="note-t">${esc(nt)}</span>`:"")+(parts.length?`<span class="meta">${parts.join("")}</span>`:"");
 }
 function groupHtml(b,its,ctx){
   const key=ctx+":"+b.key,closed=b.kind!=="none"&&collapsed.has(key);
@@ -799,7 +807,7 @@ async function quickAdd(){
 function bought(id){
   const it=S.items[id];
   if(it.oneOff)return del("items",id);
-  const p={need:false,inCart:false,qty:null,history:[...(it.history||[]),Date.now()].slice(-200)};
+  const p={need:false,inCart:false,qty:null,note:KOL.own(it.note),history:[...(it.history||[]),Date.now()].slice(-200)};
   if(+it.norm>0&&it.stock!=null){
     p.stock=+it.stock+qtyOf(it);
     if(p.stock<+it.norm){p.need=true;p.qty=+it.norm-p.stock}
@@ -833,7 +841,7 @@ const HELP=[
   ["Справочник","Все товары по группам. Начни с группы — «Продукты», «Бытовое», «Питомцы» (кнопка «+ Группа»), потом «+ Товар». Порядок групп — ✎ у группы, стрелки ↑ и ↓. Удаление группы удаляет и её товары; удалила по ошибке (группу или товар) — «Вернуть» в сообщении внизу, пока оно видно. Переключатель справа от товара — «закончилось», товар попадает в «Купить». Заметка товара попадает в список покупок в скобках (например, «Сонечко» или «Хмаринка»). Поиск ищет по названию и заметке, слова — в любом порядке, понимает и английскую раскладку («vjkjrj» — «молоко»). Ничего не нашёл — проверь написание или добавь товар кнопкой «+ Товар». У разового товара галочка «Сохранить в справочник как постоянный товар» делает его постоянным."],
   ["Пройтись по дому","«✓ Пройтись по дому»: покажу список товаров (все или выбранных категорий — можно несколько), отмечай «Есть» или «Нет» в любом порядке. Всё, чего нет, попадёт в список покупок; у товара Заначки запас станет 0, а в списке будет вся норма. Что есть — из списка уйдёт; у товара Заначки «Есть» значит «запас полный»: запас станет равен норме. «Сохранить» — когда отмечено всё; «Прервать» спросит, сохранить ли отмеченное. Ошиблась ответом — «Вернуть» в сообщении внизу, пока оно видно: список и запасы станут как до проверки. Вкладки во время проверки работают, вернуться — «Продолжить проверку» на «Купить» или ✓ в «Справочнике». На компьютере клавиши 1 — есть, 2 — нет отмечают товар в рамке."],
   ["Заначка","Сколько чего должно быть дома (норма), например «Корм для кошки сухой — 2 пачки». Пересчитала — впиши, сколько есть сейчас: если меньше нормы, товар сам попадёт в список покупок. «Убрать купленное» прибавит купленное к запасу; если запас ещё не считали («?»), он так и останется несчитанным. «Проверять раз в, дней» — как часто напоминать пересчитать."],
-  ["🎄 Новый год","Кнопка 🎄 вверху видна с 1 декабря по 15 января, в остальное время — в ⚙. «Подарки»: впиши, кому, и под именем — подарки; отметка по нажатию меняется: Идея → Куплено → Упаковано. Нажми на имя или подарок, чтобы изменить или удалить. «Меню»: впиши блюдо и его продукты (можно сразу несколько через запятую). «Продукты» собираются из меню сами, без повторов: нажми на то, что есть дома, остальное кнопкой внизу уйдёт в «Купить». Чего нет в «Справочнике», добавится разово и после покупки пропадёт. Нажать на отправленное ещё раз — вернуть в «надо купить». Удалила блюдо — то, что уже ушло в «Купить», там останется. Каждый год хранится отдельно: стрелки ‹ › у года; в новом году людей и меню можно взять из прошлого одной кнопкой, подарки будут пустые."],
+  ["🎄 Новый год","Кнопка 🎄 вверху видна с 1 декабря по 15 января, в остальное время — в ⚙. «Подарки»: впиши, кому, и под именем — подарки; отметка по нажатию меняется: Идея → Куплено → Упаковано. Нажми на имя или подарок, чтобы изменить или удалить. «Меню»: впиши блюдо и его продукты (можно сразу несколько через запятую). Рядом с продуктом — сколько и чего: г, кг, мл, л, шт, уп (упаковка), бан (банка), бут (бутылка); можно и сразу словами: «сыр 300 г, яйца 6 шт». «Продукты» собираются из меню сами, без повторов, количество складывается: граммы с килограммами и миллилитры с литрами — вместе, разные единицы — рядом («150 г + 1 шт»), «?» — где-то количество не вписано. Похожими считаются названия, где отличаются только окончания, большие буквы или порядок слов; из каких блюд сложено, видно под продуктом. Переключатель «Количество» прячет его и здесь, и в «Купить» (вписанное не пропадает), на каждом устройстве свой. Поменяла количество после отправки — кнопка внизу предложит его исправить, в «Купить» оно заменится, а не прибавится. Дальше: нажми на то, что есть дома, остальное кнопкой внизу уйдёт в «Купить». Чего нет в «Справочнике», добавится разово и после покупки пропадёт. Нажать на отправленное ещё раз — вернуть в «надо купить». Удалила блюдо — то, что уже ушло в «Купить», там останется. Каждый год хранится отдельно: стрелки ‹ › у года; в новом году людей и меню можно взять из прошлого одной кнопкой, подарки будут пустые."],
   ["Несохранённое","Закрываешь окно с изменениями (Esc, ✎ у другого товара, на телефоне — нажатие мимо окна) — спрошу: сохранить, не сохранять или остаться. «Отмена» закрывает без вопроса. Если товар с таким же названием уже есть, предупрежу."],
   ["Магазины","У магазина можно указать ссылку поиска: вместо слова поиска — {q}, например https://site.ua/search?q={q}. Тогда у каждого товара будет кнопка «найти на сайте»."],
   ["Темы","⚙ → «Тема»: светлая и тёмная Корзинки и три общие с другими приложениями — Шалфей, Синяя, Фиолетовая ночь. Пока не выбрала сама, Корзинка светлая или тёмная вслед за телефоном. Выбор запоминается в аккаунте: на телефоне и компьютере тема одна. Страничка 🎄 всегда в своих цветах."],

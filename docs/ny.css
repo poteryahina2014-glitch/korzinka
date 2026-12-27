@@ -63,9 +63,30 @@ body.ny-on{
 .nygo .btn{width:100%;justify-content:center;min-height:50px;font-size:16px;box-shadow:0 6px 24px rgba(0,0,0,.45)}
 .nygo .btn:disabled{opacity:1;background:var(--surface-2);color:var(--muted);border-color:var(--line)}
 
+/* количество рядом с продуктом, сумма в «Продуктах», переключатель */
+.nyq{display:flex;align-items:center;gap:6px;min-height:46px;padding:3px 2px 3px 14px;border-top:1px solid var(--line)}
+.nyq:first-child{border-top:0}
+.nyq b{flex:1;min-width:0;font-weight:600;line-height:1.15;overflow-wrap:anywhere}
+.nyq :is(input,select){flex:none;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:0 6px;font-size:16px}
+.nyq input{width:62px;text-align:right}
+.nyq select{width:66px;padding:0 2px}
+.nyq button{flex:none;width:36px;height:40px;border:0;background:none;color:var(--muted)}
+.nysum{flex:none;max-width:42%;text-align:right;font:800 20px/1.05 var(--f-display);color:#ffd27a}
+.nyprod.home .nysum,.nyprod.sent .nysum{color:var(--muted)}
+.nyprod .nyt small.nyfrom{white-space:normal;line-height:1.25}
+.nyprod.upd .nyt small:first-of-type{color:#ffd27a}
+.nysw{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;padding:6px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);font-weight:700}
+.nysw i{width:44px;height:26px;border-radius:99px;background:var(--line);position:relative}
+.nysw i::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .15s}
+.nysw[aria-checked="true"] i{background:var(--accent)}
+.nysw[aria-checked="true"] i::after{left:21px}
+.s-g .nysw{display:none}
+.qn.amt{white-space:nowrap;padding-inline:4px}
+
 /* хватает места — все три раздела рядом, картинка всегда с котом */
 @container (min-width:840px){
   .nytabs{display:none}
+  .ny .nysw{display:flex;width:260px;align-self:flex-end}
   .nyhero{background-image:url(img/ny-gifts.webp)!important}
   .nycols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
   .ny .nysec{display:flex}

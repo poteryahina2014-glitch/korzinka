@@ -1,9 +1,9 @@
 // Нужен, чтобы Корзинка устанавливалась и открывалась без интернета.
 // Свои файлы — сначала из сети, мимо кэша браузера (GitHub Pages кэширует на 10 минут), без сети — из кэша.
 // Запросы к Supabase не трогаем.
-const CACHE = 'korzinka-v5';
+const CACHE = 'korzinka-v6';
 const SHELL = ['./', 'index.html', 'style.css', 'vid.css', 'vid.js', 'themes.js', 'motion.css', 'motion.js',
-  'fonts/sofia-cyr.woff2', 'fonts/sofia-lat.woff2', 'fonts/sofia-xcond-cyr.woff2', 'fonts/sofia-xcond-lat.woff2', 'errlog.js', 'ny.css', 'ny.js', 'offline.js', 'offline-korzinka.js', 'img/ny-gifts.webp', 'img/ny-menu.webp', 'img/ny-food.webp', 'app.js', 'config.js', 'version.js', 'manifest.json', 'icons/icon-192.png',
+  'fonts/sofia-cyr.woff2', 'fonts/sofia-lat.woff2', 'fonts/sofia-xcond-cyr.woff2', 'fonts/sofia-xcond-lat.woff2', 'errlog.js', 'ny.css', 'kolvo.js', 'ny.js', 'offline.js', 'offline-korzinka.js', 'img/ny-gifts.webp', 'img/ny-menu.webp', 'img/ny-food.webp', 'app.js', 'config.js', 'version.js', 'manifest.json', 'icons/icon-192.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.76.1/dist/umd/supabase.js'];
 
 self.addEventListener('install', e => {

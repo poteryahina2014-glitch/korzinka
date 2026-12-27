@@ -1004,7 +1004,7 @@ def c13(a):
     a.eq(p.evaluate("document.querySelector('.nyprod').offsetHeight"), tall, "После отправки строка подросла")
     a.eq(p.evaluate(over % ".nygo .btn"), True, "Сообщение закрыло кнопку «В «Купить»»")
     a.click('[data-ny="sec"][data-s="m"]')
-    a.click(p.locator(".nychips button").first)
+    a.click(p.locator('[data-ny="ingdel"]').first)
     a.tab("buy")
     a.eq(p.evaluate(over % "#share"), True, "После смены вкладки сообщение легло на нижнюю полосу")
     p.set_viewport_size(dict(width=375, height=720))
@@ -1317,6 +1317,167 @@ def c18(a):
         p.unroute("**/" + f, lost)
 
 
+# --- количество в 🎄 (kolvo.js)
+def kol_open(a, items):
+    p = a.p
+    a.seed(items)
+    p.evaluate("""()=>__db.k_ny.push(
+      {id:'d1',year:2028,kind:'dish',name:'Оливье',emoji:'',section:'salad',ord:1,list:['Картофель','Яйца','Лук','Горошек']},
+      {id:'d2',year:2028,kind:'dish',name:'Запечённый',emoji:'',section:'hot',ord:2,list:['картофель','Яйцо','Лук','Сливки','Сыр твёрдый','Сыр плавленый']})""")
+    ny_day(a, "2027-12-20T12:00:00")
+    a.click("#tabNy")
+
+
+def kol_set(a, dish, name, q, unit=None):
+    w = a.p.locator(f'.nyq[data-id="{dish}"][data-n="{name}"]')
+    a.pause()
+    w.locator("input").fill(q)
+    if unit:
+        w.locator("select").select_option(unit)
+    a.p.locator(f'.nyq[data-id="{dish}"] input').first.focus()
+
+
+def kol_sum(a, name):
+    return a.p.evaluate("n=>{const b=[...document.querySelectorAll('.nyprod')].find(b=>b.querySelector('.nyt').firstChild.data===n);const s=b&&b.querySelector('.nysum');return b?(s?s.textContent:''):null}", name)
+
+
+def c19(a):
+    p = a.p
+    kol_open(a, [item("i1", "Яйца"), item("i2", "Картофель", need=True, note="молодой"), item("i3", "Лук")])
+    lst = lambda d: next(r for r in a.db("k_ny") if r["id"] == d)["list"]
+    it = lambda n: a.db("k_items", n) or {}
+    send = '[data-ny="send"]'
+
+    a.step("вписать количество; прежние продукты без количества целы")
+    a.click('[data-ny="sec"][data-s="m"]')
+    a.click('[data-ny="open"][data-id="d1"]')
+    kol_set(a, "d1", "Картофель", "600", "г")
+    kol_set(a, "d1", "Яйца", "6", "шт")
+    kol_set(a, "d1", "Лук", "1", "шт")
+    a.eq(lambda: kol_sum(a, "Яйца"), "6 шт + ?", "Сумма не обновилась, пока открыто поле")
+    a.eq(lambda: lst("d1"), ["Картофель — 600 г", "Яйца — 6 шт", "Лук — 1 шт", "Горошек"], "Количество записалось не так")
+    a.click('[data-ny="open"][data-id="d2"]')
+    kol_set(a, "d2", "картофель", "1,5", "кг")
+    kol_set(a, "d2", "Яйцо", "3", "шт")
+    kol_set(a, "d2", "Лук", "150", "г")
+    kol_set(a, "d2", "Сливки", "0,3", "л")
+    a.eq(lambda: lst("d2")[:4], ["картофель — 1,5 кг", "Яйцо — 3 шт", "Лук — 150 г", "Сливки — 0,3 л"], "Количество второго блюда")
+
+    a.step("не число — не записывается")
+    kol_set(a, "d2", "Сливки", "1/2")
+    expect(p.locator(".toast"), "Нет сообщения о неверном числе").to_contain_text("числом")
+    a.eq(lst("d2")[3], "Сливки — 0,3 л", "Неверное число испортило запись")
+
+    a.step("впечатать сразу словами; повтор обновляет, а не удваивает")
+    f = p.locator('[data-nyadd="id2"] input')
+    f.fill("сметана 200 г, молоко 2,5%, Сливки 100 мл")
+    p.keyboard.press("Enter")
+    a.eq(lambda: lst("d2"), ["картофель — 1,5 кг", "Яйцо — 3 шт", "Лук — 150 г", "Сливки — 100 мл", "Сыр твёрдый", "Сыр плавленый", "сметана — 200 г", "молоко 2,5%"], "Разобрано не так")
+
+    a.step("сумма: г с кг вместе, разные единицы рядом, разные продукты не слиты")
+    for n, want in (("Картофель", "2,1 кг"), ("Яйца", "9 шт"), ("Лук", "1 шт + 150 г"), ("Горошек", ""), ("Сыр твёрдый", ""), ("Сыр плавленый", ""), ("Сливки", "100 мл")):
+        a.eq(lambda: kol_sum(a, n), want, f"Сумма «{n}»")
+    expect(p.locator(".nyprod", has_text="Яйца").locator(".nyfrom"), "Не видно, из чего сложено").to_have_text("Оливье («Яйца») 6 шт · Запечённый («Яйцо») 3 шт")
+    a.eq(p.evaluate("[KOL.total([{q:300,u:'мл'},{q:1.2,u:'л'}]),KOL.total([{q:.1,u:'кг'},{q:200,u:'г'}]),KOL.total([{q:0,u:''}])]"), ["1,5 л", "300 г", ""], "Перевод единиц")
+
+    a.step("в «Купить» — с количеством, своя заметка цела")
+    a.click('[data-ny="sec"][data-s="p"]')
+    a.click(send)
+    a.eq(lambda: [it(n).get("note") for n in ("Картофель", "Яйца", "Лук", "Сливки", "Горошек")], ["молодой · 🎄 2,1 кг", "🎄 9 шт", "🎄 1 шт + 150 г", "🎄 100 мл", ""], "Количество ушло не так")
+    a.eq(len([r for r in a.db("k_items") if r["name"].lower() in ("яйца", "яйцо", "картофель")]), 2, "Похожий товар добавился вторым")
+    expect(p.locator(send), "Можно отправить второй раз").to_be_disabled()
+
+    a.step("количество поменялось — заменяется, а не прибавляется; купленное снова надо купить")
+    p.evaluate("()=>{__db.k_items.find(x=>x.name==='Яйца').in_cart=true}")
+    a.reload()
+    a.click('[data-ny="sec"][data-s="m"]')
+    kol_set(a, "d2", "Яйцо", "5", "шт")
+    a.click('[data-ny="sec"][data-s="p"]')
+    expect(p.locator(send), "Кнопка не предлагает исправить").to_have_text("В «Купить»: 1")
+    a.click(send)
+    a.eq(lambda: (it("Яйца")["note"], it("Яйца")["in_cart"]), ("🎄 11 шт", False), "Количество не заменилось")
+    expect(p.locator(".toast"), "Сообщение не то").to_contain_text("Количество исправлено: 1")
+    a.click(p.locator(".toast .tact"))
+    a.eq(lambda: it("Яйца")["note"], "🎄 9 шт", "«Вернуть» не вернуло прежнее количество")
+    expect(p.locator(send), "После «Вернуть» не предлагает исправить").to_have_text("В «Купить»: 1")
+    a.click(send)
+
+    a.step("вкладка «Купить» и текст списка")
+    a.tab("buy")
+    expect(a.row("Яйца").locator(".qn"), "В «Купить» нет количества").to_have_text("11 шт")
+    expect(a.row("Картофель").locator(".note-t"), "Заметка не та").to_have_text("молодой")
+    a.click("#btnCopy")
+    a.eq(lambda: "• Картофель — 2,1 кг (молодой)" in (p.evaluate("__copied") or ""), True, "В тексте списка нет количества")
+
+    a.step("переключатель прячет количество везде и ничего не стирает")
+    was = a.db("k_ny"), a.db("k_items")
+    a.click("#tabNy")
+    a.click('[data-ny="kol"]')
+    a.see(p.locator(".nyq,.nysum"), 0, "Количество не спряталось")
+    a.click('[data-ny="sec"][data-s="m"]')
+    expect(p.locator(".nychips").first, "Продукты блюда пропали").to_contain_text("Яйцо")
+    expect(p.locator(send), "Без количества предлагает исправлять").to_be_disabled()
+    a.tab("buy")
+    expect(a.row("Яйца").locator(".qn"), "В «Купить» количество не спряталось").to_have_text("1")
+    a.see(p.locator("#main .note-t", has_text="🎄"), 0, "Количество осталось в подписи")
+    a.eq((a.db("k_ny"), a.db("k_items")), was, "Переключатель изменил данные")
+    a.click("#tabNy")
+    a.click('[data-ny="kol"]')
+
+    a.step("куплено или убрано — количество уходит вместе с покупкой, заметка остаётся")
+    a.tab("buy")
+    a.click(a.row("Картофель").locator(".check"))
+    a.click("[data-act=finish]")
+    a.eq(lambda: (it("Картофель")["need"], it("Картофель")["note"]), (False, "молодой"), "После покупки осталось старое количество")
+    a.click(a.row("Яйца").locator("[data-d='-1']"))
+    a.eq(lambda: it("Яйца")["note"], "", "Убрали из списка, а количество осталось")
+    a.click(p.locator(".toast .tact"))
+    a.eq(lambda: it("Яйца")["note"], "🎄 11 шт", "«Вернуть» потеряло количество")
+
+
+def c20(a):
+    p = a.p
+    kol_open(a, [item("i1", "Яйца")])
+    lst = lambda: next(r for r in a.db("k_ny") if r["id"] == "d1")["list"]
+    a.click('[data-ny="sec"][data-s="m"]')
+    a.click('[data-ny="open"][data-id="d1"]')
+    a.step("нажатие сразу после числа не теряется, экран под пальцем не меняется")
+    a.pause()
+    w = p.locator('.nyq[data-n="Картофель"]')
+    w.locator("input").fill("2")
+    p.evaluate("window.__s=document.querySelector('.nyq[data-n=\"Картофель\"] select')")
+    w.locator("select").click()
+    a.eq(p.evaluate("__s.isConnected"), True, "Поле единицы пересоздалось под пальцем")
+    w.locator("select").select_option("кг")
+    a.reload()
+    a.eq(p.evaluate("__s.isConnected"), True, "Обновление из базы сбило выбор единицы")
+    a.click('[data-ny="sec"][data-s="p"]')
+    a.eq(lambda: kol_sum(a, "Картофель"), "2 кг + ?", "После ухода из поля сумма не та")
+    a.eq(lambda: lst()[0], "Картофель — 2 кг", "Число не записалось")
+    a.step("единица, выбранная до числа, не сбрасывается")
+    a.click('[data-ny="sec"][data-s="m"]')
+    p.locator('.nyq[data-n="Яйца"] select').select_option("шт")
+    a.click('[data-ny="sec"][data-s="p"]')
+    a.click('[data-ny="sec"][data-s="m"]')
+    expect(p.locator('.nyq[data-n="Яйца"] select'), "Единица сбросилась").to_have_value("шт")
+    a.step("телефон: всё помещается")
+    for s in "mp":
+        a.click(f'[data-ny="sec"][data-s="{s}"]')
+        for wd in (360, 375):
+            p.set_viewport_size(dict(width=wd, height=720))
+            a.still()
+            a.eq(p.evaluate("[...document.querySelectorAll('.nysec *')].filter(b=>b.offsetParent&&b.getBoundingClientRect().right>innerWidth+.5).length"), 0, f"{s}, ширина {wd}: вылезает за край")
+    a.step("без связи: число здесь и продукт, добавленный на другом устройстве, — оба целы")
+    a.click('[data-ny="sec"][data-s="m"]')
+    net(a, True)
+    kol_set(a, "d1", "Яйца", "10")
+    p.evaluate("()=>{const r=__db.k_ny.find(x=>x.id==='d1');r.list=[...r.list,'Укроп'];r.updated_at=new Date(Date.now()+3e5).toISOString()}")
+    waits(a, 1)
+    net(a, False)
+    waits(a, 0)
+    a.eq(lambda: sorted(lst()), sorted(["Картофель — 2 кг", "Яйца — 10 шт", "Лук", "Горошек", "Укроп"]), "Слияние двух устройств")
+
+
 CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилось и «Купила»", c2, 1280, 800), ("Количество", c3, 1280, 800),
           ("Отправить список", c4, 1280, 800), ("Удаление с вопросом", c5, 1280, 800), ("Телефон 375", c6, 375, 667),
           ("Заначка: норма − есть", c7, 1280, 800), ("Пройтись по дому", c8, 1280, 800), ("Загрузка файла без дублей", c9, 1280, 800),
@@ -1324,7 +1485,8 @@ CHECKS = [("Группа и товар", c1, 1280, 800), ("Закончилос�
           ("Новый год: подарки, меню, продукты", c12, 1280, 800), ("Новый год на телефоне", c13, 375, 720),
           ("Без связи: список и отметки", c14, 375, 720), ("Без связи: ответ потерялся, база отказала", c15, 1280, 800),
           ("Без связи: спор устройств", c16, 1280, 800), ("Без связи: Новый год и отказы", c17, 375, 720),
-          ("Вид, темы и движение", c18, 375, 720)]
+          ("Вид, темы и движение", c18, 375, 720),
+          ("🎄 Количество: сумма, единицы, повтор, переключатель", c19, 1280, 800), ("🎄 Количество на телефоне и без связи", c20, 375, 720)]
 
 
 # ---------------- запуск ----------------
