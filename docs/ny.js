@@ -32,10 +32,23 @@ function products(){
     // уже в «Купить», но количество с тех пор поменялось — предложить исправить
     const upd=KOL.on()&&p.mark==="sent"&&!!item&&(sum!==p.was||(!!sum&&!KOL.amt(item)));
     return {...p,sum,item,upd,dishes:[...new Set(p.parts.map(x=>x.dish))]};
-  });
+  }).sort((a,b)=>a.name.localeCompare(b.name,"ru"));
 }
 // товар с таким же названием, нет — с похожим
 const same=(name,ok)=>{const its=A.allItems().filter(ok);return its.find(x=>A.nameKey(x.name)===A.nameKey(name))||its.find(x=>KOL.like(x.name)===KOL.like(name))};
+// новый продукт — сразу в «Справочник» (в «Без группы»), чтобы название подсказывалось дальше
+const NEW={groupId:"",storeId:"",emoji:"🎄",need:false,inCart:false,oneOff:false};
+function learn(name){
+  const it=same(name,()=>true);
+  if(!it)A.put("items",A.newId(),{name,...NEW});
+  else if(it.oneOff)A.patch("items",it.id,{oneOff:false});
+}
+// убрали продукт из блюда (опечатка) — и из «Справочника», если он попал туда только отсюда и ничем не занят; вернёт, как было
+function forget(name){
+  const it=A.allItems().find(x=>A.nameKey(x.name)===A.nameKey(name)),used=Object.values(S.ny).some(r=>r.kind==="dish"&&list(r).some(x=>KOL.like(KOL.parse(x).n)===KOL.like(name)));
+  if(!it||used||it.need||it.oneOff||it.emoji!=="🎄"||it.groupId||it.storeId||it.note||it.image||+it.norm>0||(it.history||[]).length)return ()=>{};
+  const back=A.snapshot([it.id]);A.del("items",it.id);return back;
+}
 const inBuy=name=>same(name,x=>x.need);
 const toBuy=()=>products().filter(p=>!p.mark||p.upd);
 function mark(p,v,was=""){
@@ -58,6 +71,12 @@ function ings(id,ing){
   if(!KOL.on())return `<div class="nychips">${ps.map((x,j)=>`<span>${esc(x.n)}${del(x,j)}</span>`).join("")}</div>`;
   return ps.map((x,j)=>{const u=x.u||units.get(id+x.n)||"г";
     return `<div class="nyq" data-id="${esc(id)}" data-k="${j}" data-n="${esc(x.n)}"><b>${esc(x.n)}</b><input inputmode="decimal" maxlength="7" value="${x.q?KOL.num(x.q):""}" aria-label="Сколько: ${esc(x.n)}"><select aria-label="Единица: ${esc(x.n)}">${KOL.UNITS.map(v=>`<option${v===u?" selected":""}>${v}</option>`).join("")}</select>${del(x,j)}</div>`}).join("");
+}
+// подсказки в поле «Продукт»: «Справочник» и всё, что уже вписано в меню
+function hints(){
+  const m=new Map(A.allItems().filter(x=>!x.oneOff).map(x=>[A.nameKey(x.name),x.name]));
+  products().forEach(p=>p.parts.forEach(x=>{const k=A.nameKey(x.n);if(!m.has(k))m.set(k,x.n)}));
+  return [...m.values()].sort((a,b)=>a.localeCompare(b,"ru"));
 }
 function html(){
   const esc=A.esc,ps=rows("person"),ds=rows("dish"),pr=products(),buy=pr.filter(p=>!p.mark||p.upd);
@@ -101,11 +120,11 @@ function html(){
     h+=`</div>`;
     if(Y()===curYear())h+=`<div class="nygo"><button class="btn pri" data-ny="send"${buy.length?"":" disabled"}>${buy.length?`В «Купить»: ${buy.length}`:"Всё отмечено"}</button></div>`;
   }else h+=`<div class="empty"><b>В меню пока нет продуктов</b></div>`;
-  h+=`</section></div><datalist id="nyItems">${A.allItems().filter(x=>!x.oneOff).map(x=>`<option value="${esc(x.name)}">`).join("")}</datalist></div>`;
+  h+=`</section></div><datalist id="nyItems">${hints().map(n=>`<option value="${esc(n)}">`).join("")}</datalist></div>`;
   return h;
 }
 
-// в «Купить»: товар из справочника отмечается, нового нет — добавляется разовым (после покупки пропадёт)
+// в «Купить»: товар из справочника отмечается, нового нет — добавляется и туда, и в «Справочник»
 function send(){
   const buy=toBuy();if(!buy.length)return;
   const back=[];let n=0,m=0; // n — сколько списку прибавилось: то, что уже там, не считаем
@@ -118,7 +137,7 @@ function send(){
       const note=KOL.note(S.items[it.id].note,p.sum);
       if(KOL.on()&&note!==(S.items[it.id].note||"")&&(p.sum||p.upd)){if(it.need)m++;A.patch("items",it.id,it.need&&p.sum?{note,inCart:false}:{note})}
     }
-    else{n++;const id=A.newId();A.put("items",id,{name:p.name,note:KOL.note("",p.sum),groupId:"",storeId:"",emoji:"🎄",need:true,inCart:false,oneOff:true});back.push(()=>S.items[id]&&A.del("items",id))}
+    else{n++;const id=A.newId();A.put("items",id,{name:p.name,...NEW,note:KOL.note("",p.sum),need:true,inCart:false});back.push(()=>S.items[id]&&A.del("items",id))}
     mark(p,"sent",p.sum);
   });
   A.toast([n&&`В «Купить» добавлено: ${n}`,m&&`${n?"к":"К"}оличество исправлено: ${m}`].filter(Boolean).join(", ")||"Уже в списке «Купить»",6000,{label:"Вернуть",fn:()=>{back.forEach(f=>f());buy.forEach(p=>mark(p,p.mark,p.was))}});
@@ -200,9 +219,9 @@ function click(e){
   else if(a==="copy")copyFrom(+t.dataset.y);
   else if(a==="st")setList(id,l=>{if(l[k])l[k]={...l[k],s:((+l[k].s||0)+1)%3}});
   else if(a==="open"){open=open===id?null:id;A.render()}
-  else if(a==="ingdel"){const x=list(S.ny[id])[k];if(x==null)return;setList(id,l=>l.splice(k,1));
+  else if(a==="ingdel"){const x=list(S.ny[id])[k];if(x==null)return;setList(id,l=>l.splice(k,1));const back=forget(KOL.parse(x).n);
     // возвращаем один продукт, а не весь прежний список: вписанное после удаления остаётся
-    A.toast(`Убрано: ${KOL.parse(x).n}`,5000,{label:"Вернуть",fn:()=>setList(id,l=>{if(!l.some(y=>A.nameKey(KOL.parse(y).n)===A.nameKey(KOL.parse(x).n)))l.splice(k,0,x)})})}
+    A.toast(`Убрано: ${KOL.parse(x).n}`,5000,{label:"Вернуть",fn:()=>{back();setList(id,l=>{if(!l.some(y=>A.nameKey(KOL.parse(y).n)===A.nameKey(KOL.parse(x).n)))l.splice(k,0,x)})}})}
   else if(a==="prod"){const p=products().find(x=>x.key===t.dataset.key);if(p)mark(p,p.mark?"":"home")}
   else if(a==="send"){if(e.detail)A.shifted();send()}
   else if(a==="person")A.guard(()=>S.ny[id]&&editPerson(id));
@@ -217,10 +236,10 @@ function submit(e){
   if(key==="who"){focusOn("ny-g"+add("person",v,{emoji:"🎁"}))}
   else if(key[0]==="g")setList(rest,l=>l.push({n:v,s:0}));
   else if(key[0]==="d")open=add("dish",v,{section:rest});
-  else if(key[0]==="i")setList(rest,l=>split(v).map(KOL.typed).forEach(x=>{
+  else if(key[0]==="i"){setList(rest,l=>split(v).map(KOL.typed).forEach(x=>{
     const p=KOL.parse(x),i=l.findIndex(y=>A.nameKey(KOL.parse(y).n)===A.nameKey(p.n));
     if(i<0)l.push(x);else if(p.q)l[i]=KOL.join(KOL.parse(l[i]).n,p.q,p.u); // уже есть — обновить количество
-  }));
+  }));split(v).map(KOL.typed).forEach(x=>learn(KOL.parse(x).n))}
   // новое блюдо раскрыто — сразу к его продуктам, новый человек — к его подаркам
   if(key[0]==="d")focusOn("ny-i"+open);
 }

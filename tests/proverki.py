@@ -901,8 +901,17 @@ def c12(a):
     a.eq(lambda: ny("dish", "Крабовый")["list"], ["яйца", "Крабовые палочки", "молоко 2,5%", "сок"], "«2,5%» разорвано")
     a.click('[aria-label="Убрать: сок"]')
     a.click('[aria-label="Убрать: молоко 2,5%"]')
+    a.eq(lambda: [a.db("k_items", n) for n in ("сок", "молоко 2,5%")], [None, None], "Убранное из меню осталось в «Справочнике»")
+    put("i" + did, "соль")
+    a.click('[aria-label="Убрать: яйца"]')
+    a.eq(lambda: bool(a.db("k_items", "Яйца")), True, "Её товар пропал из «Справочника»")
+    a.click(p.locator(".toast .tact"))
+    put("i" + did, "молоко 2,5%")
+    a.click('[aria-label="Убрать: соль"]')
+    a.click('[aria-label="Убрать: молоко 2,5%"]')
     put("i" + did, "соль")
     a.click(p.locator(".toast .tact"))
+    a.eq(lambda: bool(a.db("k_items", "молоко 2,5%")), True, "«Вернуть» не вернуло название в «Справочник»")
     a.eq(lambda: ny("dish", "Крабовый")["list"], ["яйца", "Крабовые палочки", "молоко 2,5%", "соль"], "После «Вернуть» список не тот")
     a.click('[aria-label="Убрать: молоко 2,5%"]')
     a.click('[aria-label="Убрать: соль"]')
@@ -927,7 +936,9 @@ def c12(a):
     a.click('[data-ny="send"]')
     a.eq(lambda: [r["need"] for r in a.db("k_items") if r["id"] in ("i1", "i2", "i3")], [True, True, False], "В «Купить» ушло не то")
     a.eq(lambda: a.db("k_items", "Консервы (горошек, кукуруза)")["qty"], 2, "Товар Заначки: не хватает двух до нормы")
-    a.eq(lambda: (a.db("k_items", "Крабовые палочки") or {}).get("one_off"), True, "Нового товара нет или он не разовый")
+    a.eq(lambda: (a.db("k_items", "Крабовые палочки") or {}).get("one_off"), False, "Нового товара нет в «Справочнике»")
+    a.eq(p.evaluate("[...document.querySelectorAll('.nyprod .nyt')].map(x=>x.firstChild.data)"), ["Консервы (горошек, кукуруза)", "Крабовые палочки", "Рис", "Яйца"], "Продукты не по алфавиту")
+    a.eq(p.evaluate("[...document.querySelectorAll('#nyItems option')].some(x=>x.value==='Крабовые палочки')"), True, "Название не подсказывается")
     a.eq(lambda: len(a.db("k_items")), 4, "В базе лишние товары")
     expect(p.locator('[data-ny="send"]'), "Отправить можно второй раз").to_be_disabled()
 
@@ -947,7 +958,7 @@ def c12(a):
     a.click('[data-ny="send"]')
     expect(p.locator(".toast"), "Неверное число добавленного").to_contain_text("добавлено: 3")
     a.click(p.locator(".toast .tact"))
-    a.eq(lambda: [(r["name"], r["need"]) for r in a.db("k_items")], [("Яйца", False), ("Консервы (горошек, кукуруза)", False), ("Рис", False)],
+    a.eq(lambda: [(r["name"], r["need"]) for r in a.db("k_items")], [("Яйца", False), ("Консервы (горошек, кукуруза)", False), ("Рис", False), ("Крабовые палочки", False)],
          "После «Вернуть» список не прежний")
     expect(p.locator('[data-ny="send"]'), "После «Вернуть» не отправить снова").to_have_text("В «Купить»: 3")
 
